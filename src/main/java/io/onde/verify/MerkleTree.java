@@ -17,7 +17,7 @@ import java.util.Objects;
  * <p>This class is the canonical Java implementation of the construction defined in {@code
  * OWP_SPECIFICATION.md} §5.2. It contains only mathematics — no I/O, no segment access, no RocksDB
  * dependency. The producer-side wrapper that reads event hashes from a closed segment and persists
- * intermediate nodes lives in {@code io.onde.server.merkle.SegmentMerkleTree} (Onde Store, BUSL).
+ * intermediate nodes lives in {@code io.onde.store.merkle.SegmentMerkleTree} (Onde Store, BUSL).
  * The split is deliberate: verification must work without any server, so the math lives here in the
  * Apache-2.0 verification library.
  *

@@ -61,6 +61,17 @@
     </properties>
 
     <dependencies>
+        <!-- onde-protocol carries the canonical event types, codec, and
+             HashComputer. ChainVerifier and SignatureVerifier in this
+             module recompute hashes / verify signatures against bytes
+             produced by code in onde-protocol; the dependency direction
+             is one-way (verify → protocol). -->
+        <dependency>
+            <groupId>io.onde</groupId>
+            <artifactId>onde-protocol</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+
         <!-- protobuf-java is required to compile and run the generated
              classes from src/main/proto. -->
         <dependency>
