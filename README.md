@@ -55,6 +55,7 @@ The runtime dependency budget is fixed:
 - `protobuf-java` — payload deserialisation.
 - `jackson-dataformat-cbor` — file header decoding.
 - `bcprov-jdk18on` — ECDSA P-256 signature verification.
+- `picocli` — `onde-verify` CLI argument parsing (zero transitive deps).
 
 Adding any other runtime dependency requires a hard justification, since
 the verifier is intended to be compiled to native and WASM. CI enforces
@@ -90,6 +91,48 @@ To audit the runtime dependency tree (it must stay minimal):
 ```
 mvn dependency:tree
 ```
+
+## CLI usage
+
+`onde-verify` is the standalone verifier entry point. After
+`mvn package`, the jar in `target/` carries an executable manifest:
+
+```
+java -jar target/onde-verify-0.1.0-SNAPSHOT.jar payments-2026.owp
+```
+
+Flags:
+
+- `--public-key <file>` — pin a producer key (PEM SubjectPublicKeyInfo).
+  Without this flag, the verifier extracts the key from the proof's
+  `ProducerIdentity` and accepts any fingerprint.
+- `--verbose` — print attribution detail for the failing check.
+- `--json` — machine-parseable verification report on stdout.
+- `--strict` — exit non-zero on any T31 advisory warning.
+
+Exit codes: `0` VERIFIED, `1` verification failed, `2` usage error,
+`3` file error.
+
+## Native image
+
+`OndeVerifyCli` is designed to compile to a static native binary
+under GraalVM. With a GraalVM 21+ JDK on the path:
+
+```
+mvn package
+native-image \
+  --no-fallback \
+  -jar target/onde-verify-0.1.0-SNAPSHOT.jar \
+  -H:Name=onde-verify \
+  -H:IncludeResources=".*\\.proto$" \
+  --initialize-at-build-time=org.bouncycastle
+./onde-verify file.owp
+```
+
+The resulting binary runs without a JVM. Reachability metadata for
+protobuf and BouncyCastle is the only configuration required; picocli
+emits its own at compile time when `picocli-codegen` is on the
+annotation-processor path. WASM compilation lands in prompt 05.05.
 
 ## License
 

@@ -1,0 +1,334 @@
+/*
+ * Copyright (c) 2026 The Onde Authors.
+ * Licensed under the Apache License, Version 2.0.
+ */
+package io.onde.verify.cli;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.onde.verify.OwpFile;
+import io.onde.verify.OwpFileReader;
+import io.onde.verify.OwpParseException;
+import io.onde.verify.OwpVerifier;
+import io.onde.verify.VerificationReport;
+import io.onde.verify.analysis.AnalysisInterpreter;
+import io.onde.verify.analysis.AnalysisSummary;
+import io.onde.verify.spec.OndeWitnessProof;
+import io.onde.verify.spec.ProofSubject;
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyFactory;
+import java.security.PublicKey;
+import java.security.spec.InvalidKeySpecException;
+import java.security.spec.X509EncodedKeySpec;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+import picocli.CommandLine.Spec;
+
+/**
+ * {@code onde-verify} — standalone CLI verifier for {@code .owp} files.
+ *
+ * <p>Per spec v2.3 §"Onde Modular Architecture", verification MUST work without any Onde
+ * infrastructure. This CLI's runtime dependencies are deliberately minimal — protobuf-java,
+ * jackson-cbor, BouncyCastle, picocli, plus onde-protocol's preimage/event types — all in
+ * onde-verify's compile classpath. There is no transitive dependency on Onde Store, Onde Witness,
+ * or any commercial Onde module.
+ *
+ * <p>Exit codes: {@code 0} VERIFIED, {@code 1} verification failed, {@code 2} usage error, {@code
+ * 3} file error.
+ */
+@Command(
+        name = "onde-verify",
+        description = "Verify an .owp (Onde Witness Proof) file. Exit 0 = VERIFIED, 1 = FAILED.",
+        mixinStandardHelpOptions = true,
+        version = "onde-verify 0.1.0")
+public final class OndeVerifyCli implements Callable<Integer> {
+
+    @Spec CommandLine.Model.CommandSpec spec;
+
+    @Parameters(index = "0", description = "Path to the .owp file to verify.")
+    Path owpFile;
+
+    @Option(
+            names = "--public-key",
+            description =
+                    "Optional pinned producer public key (PEM SubjectPublicKeyInfo). When omitted,"
+                            + " the verifier extracts the key from the .owp's ProducerIdentity.")
+    Path publicKeyFile;
+
+    @Option(names = "--verbose", description = "Print every check and its detailed attribution.")
+    boolean verbose;
+
+    @Option(names = "--json", description = "Emit the verification report as JSON to stdout.")
+    boolean json;
+
+    @Option(
+            names = "--strict",
+            description =
+                    "Fail (exit 1) on any T31 advisory warning. Default is to print warnings"
+                            + " and continue with whatever the cryptographic checks return.")
+    boolean strict;
+
+    /** Exit codes per the §"Acceptance criteria" of prompt 05.03. */
+    public static final int EXIT_VERIFIED = 0;
+
+    public static final int EXIT_FAILED = 1;
+    public static final int EXIT_USAGE = 2;
+    public static final int EXIT_FILE_ERROR = 3;
+
+    @Override
+    public Integer call() {
+        PrintWriter out = spec.commandLine().getOut();
+        PrintWriter err = spec.commandLine().getErr();
+
+        if (!Files.isRegularFile(owpFile)) {
+            err.println("error: file not found or not readable: " + owpFile);
+            return EXIT_FILE_ERROR;
+        }
+
+        OwpFile parsed;
+        try {
+            parsed = OwpFileReader.read(owpFile);
+        } catch (OwpParseException e) {
+            return emitParseFailure(out, err, e);
+        } catch (IOException e) {
+            err.println("error: could not read " + owpFile + ": " + e.getMessage());
+            return EXIT_FILE_ERROR;
+        }
+
+        PublicKey pinnedKey = null;
+        if (publicKeyFile != null) {
+            try {
+                pinnedKey = loadPublicKey(publicKeyFile);
+            } catch (Exception e) {
+                err.println(
+                        "error: could not load --public-key "
+                                + publicKeyFile
+                                + ": "
+                                + e.getMessage());
+                return EXIT_USAGE;
+            }
+        }
+
+        VerificationReport report = OwpVerifier.verify(parsed, pinnedKey, /* trusted= */ null);
+
+        if (json) {
+            out.println(toJson(parsed, report));
+        } else {
+            renderText(out, parsed, report);
+        }
+
+        if (report.result() == VerificationReport.Result.VERIFIED) {
+            if (strict && !report.warnings().isEmpty()) {
+                return EXIT_FAILED;
+            }
+            return EXIT_VERIFIED;
+        }
+        return EXIT_FAILED;
+    }
+
+    private int emitParseFailure(PrintWriter out, PrintWriter err, OwpParseException e) {
+        // Render a compact failing report using the parse exception so JSON / text output is
+        // consistent with cryptographic failures.
+        VerificationReport.Builder rb = new VerificationReport.Builder();
+        rb.fail("file_format", e.getMessage(), e.attribution());
+        VerificationReport report = rb.build();
+
+        OwpFile placeholder =
+                new OwpFile(
+                        0,
+                        0,
+                        "",
+                        new byte[0],
+                        "",
+                        "",
+                        new byte[0],
+                        OndeWitnessProof.getDefaultInstance());
+
+        if (json) {
+            out.println(toJson(placeholder, report));
+        } else {
+            err.println("Onde Proof Verification");
+            err.println("========================");
+            err.println("File: " + owpFile);
+            err.println();
+            err.println("Verifying file format ........... FAIL");
+            err.println("  " + e.attribution() + ": " + e.getMessage());
+            err.println();
+            err.println("Result: VERIFICATION FAILED");
+            err.println("Reason: " + e.getMessage());
+        }
+        return EXIT_FAILED;
+    }
+
+    private void renderText(PrintWriter out, OwpFile parsed, VerificationReport report) {
+        OndeWitnessProof proof = parsed.proof();
+        ProofSubject subject = proof.getSubject();
+
+        out.println("Onde Proof Verification");
+        out.println("========================");
+        out.println("File: " + owpFile);
+        out.println("Producer: " + subject.getProducerId());
+        out.println("Log: " + subject.getLog());
+        out.println(
+                "Time range: "
+                        + formatHlc(subject.getFromHlc())
+                        + " .. "
+                        + formatHlc(subject.getToHlc()));
+        out.println("Events covered: " + subject.getEventCount());
+        out.println("Producer key fingerprint: " + proof.getProducer().getKeyFingerprint());
+        out.println("Schema version: " + describeSchemaCount(proof));
+        out.println();
+
+        for (Map.Entry<String, VerificationReport.CheckStatus> entry : report.checks().entrySet()) {
+            String label = entry.getKey();
+            String status = entry.getValue().name();
+            out.printf("Verifying %-26s %s%n", label.replace('_', ' '), status);
+            if (verbose
+                    && entry.getValue() == VerificationReport.CheckStatus.FAIL
+                    && report.failure() != null
+                    && report.failure().check().equals(label)) {
+                out.println("  attribution: " + report.failure().attribution());
+                out.println("  reason:      " + report.failure().reason());
+            }
+        }
+
+        AnalysisSummary analysis = AnalysisInterpreter.project(proof);
+        java.util.List<String> analysisWarnings = AnalysisInterpreter.warnings(analysis);
+
+        if (verbose && analysis.hasAny()) {
+            out.println();
+            out.print(AnalysisInterpreter.renderText(analysis));
+        }
+
+        if (!report.warnings().isEmpty() || !analysisWarnings.isEmpty()) {
+            out.println();
+            out.println("Warnings:");
+            for (String w : report.warnings()) {
+                out.println("  - " + w);
+            }
+            for (String w : analysisWarnings) {
+                out.println("  - " + w);
+            }
+        }
+
+        out.println();
+        if (report.result() == VerificationReport.Result.VERIFIED) {
+            out.println("Result: VERIFIED");
+        } else {
+            out.println("Result: VERIFICATION FAILED");
+            if (report.failure() != null) {
+                out.println(
+                        "Reason: "
+                                + report.failure().reason()
+                                + " (attribution: "
+                                + report.failure().attribution()
+                                + ")");
+            }
+        }
+    }
+
+    private String toJson(OwpFile parsed, VerificationReport report) {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.enable(SerializationFeature.INDENT_OUTPUT);
+        ObjectNode root = mapper.createObjectNode();
+        root.put("file", owpFile.toString());
+        root.put("result", report.result().name());
+
+        ObjectNode checks = root.putObject("checks");
+        for (Map.Entry<String, VerificationReport.CheckStatus> entry : report.checks().entrySet()) {
+            checks.put(entry.getKey(), entry.getValue().name());
+        }
+
+        ObjectNode subject = root.putObject("subject");
+        ProofSubject ps = parsed.proof().getSubject();
+        subject.put("producer_id", ps.getProducerId());
+        subject.put("log", ps.getLog());
+        subject.put("from_hlc", ps.getFromHlc());
+        subject.put("to_hlc", ps.getToHlc());
+        subject.put("event_count", ps.getEventCount());
+
+        root.put("events_verified", report.eventsVerified());
+
+        AnalysisSummary analysis = AnalysisInterpreter.project(parsed.proof());
+        if (analysis.hasAny()) {
+            root.set("analysis", AnalysisInterpreter.renderJson(analysis, mapper));
+        }
+
+        ArrayNode warnings = root.putArray("warnings");
+        for (String w : report.warnings()) {
+            warnings.add(w);
+        }
+        for (String w : AnalysisInterpreter.warnings(analysis)) {
+            warnings.add(w);
+        }
+
+        if (report.failure() != null) {
+            ObjectNode failure = root.putObject("failure");
+            failure.put("check", report.failure().check());
+            failure.put("reason", report.failure().reason());
+            failure.put("attribution", report.failure().attribution());
+        }
+
+        try {
+            return mapper.writeValueAsString(root);
+        } catch (Exception e) {
+            return "{\"error\":\"json serialisation failed: " + e.getMessage() + "\"}";
+        }
+    }
+
+    private static String describeSchemaCount(OndeWitnessProof proof) {
+        int count = proof.getSchemas().getSchemasCount();
+        if (count == 0) {
+            return "(none)";
+        }
+        if (count == 1) {
+            return proof.getSchemas().getSchemas(0).getEventType()
+                    + " v"
+                    + proof.getSchemas().getSchemas(0).getVersion();
+        }
+        return count + " schemas";
+    }
+
+    private static String formatHlc(long hlc) {
+        if (hlc == 0L) {
+            return "0";
+        }
+        try {
+            return Instant.ofEpochMilli(hlc).toString();
+        } catch (DateTimeException e) {
+            return Long.toString(hlc);
+        }
+    }
+
+    static PublicKey loadPublicKey(Path file) throws IOException, InvalidKeySpecException {
+        String pem = Files.readString(file);
+        String compact =
+                pem.replace("-----BEGIN PUBLIC KEY-----", "")
+                        .replace("-----END PUBLIC KEY-----", "")
+                        .replaceAll("\\s+", "");
+        byte[] der = Base64.getDecoder().decode(compact);
+        try {
+            return KeyFactory.getInstance("EC").generatePublic(new X509EncodedKeySpec(der));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("EC key factory must be available", e);
+        }
+    }
+
+    /** CLI main entry point. */
+    public static void main(String[] args) {
+        int exit = new CommandLine(new OndeVerifyCli()).execute(args);
+        System.exit(exit);
+    }
+}

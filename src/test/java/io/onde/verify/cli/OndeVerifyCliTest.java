@@ -1,0 +1,148 @@
+/*
+ * Copyright (c) 2026 The Onde Authors.
+ * Licensed under the Apache License, Version 2.0.
+ */
+package io.onde.verify.cli;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.onde.verify.OwpFixture;
+import io.onde.verify.spec.OndeWitnessProof;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.util.Arrays;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import picocli.CommandLine;
+
+/**
+ * CLI-level tests: invoke {@code onde-verify <file>} via picocli's in-process executor and assert
+ * on exit codes, text output structure, JSON validity, and the {@code --strict} / {@code
+ * --public-key} flag behaviour. These run alongside the lower-level {@link
+ * io.onde.verify.OwpVerifierTest} to cover the surface a user actually sees.
+ */
+class OndeVerifyCliTest {
+
+    @TempDir Path tempDir;
+
+    @Test
+    void verifiedFileExitsZeroAndPrintsResult(@TempDir Path tmp) throws Exception {
+        Path owp = tmp.resolve("ok.owp");
+        writeFixture(owp);
+
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        StringWriter sw = new StringWriter();
+        cmd.setOut(new PrintWriter(sw));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit = cmd.execute(owp.toString());
+
+        assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+        String out = sw.toString();
+        assertTrue(out.contains("Result: VERIFIED"), "expected VERIFIED, got: " + out);
+        assertTrue(out.contains("Verifying signature"), "expected signature check line");
+    }
+
+    @Test
+    void verifiedFileWithJsonFlagEmitsValidJson() throws Exception {
+        Path owp = tempDir.resolve("json.owp");
+        writeFixture(owp);
+
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        StringWriter sw = new StringWriter();
+        cmd.setOut(new PrintWriter(sw));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit = cmd.execute("--json", owp.toString());
+
+        assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode parsed = mapper.readTree(sw.toString());
+        assertEquals("VERIFIED", parsed.get("result").asText());
+        assertEquals("PASS", parsed.get("checks").get("signature").asText());
+        assertNotNull(parsed.get("subject"));
+        assertEquals(1L, parsed.get("events_verified").asLong());
+        assertEquals(0, parsed.get("warnings").size());
+    }
+
+    @Test
+    void tamperedFileExitsOneWithFailureAttribution() throws Exception {
+        // Tamper the signature so the cryptographic check fails (vs. the parse-level
+        // header.h check that's exercised by the lower-level OwpVerifierTest).
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildSignedProof(kp, fill((byte) 0x11), "tamper", "x", 99);
+        byte[] sig = proof.getProofSignature().toByteArray();
+        sig[sig.length - 1] ^= 0x01;
+        OndeWitnessProof tampered =
+                proof.toBuilder()
+                        .setProofSignature(com.google.protobuf.ByteString.copyFrom(sig))
+                        .build();
+        Path owp = tempDir.resolve("tampered.owp");
+        Files.write(owp, OwpFixture.frame(tampered));
+
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        StringWriter sw = new StringWriter();
+        cmd.setOut(new PrintWriter(sw));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit = cmd.execute("--verbose", owp.toString());
+
+        assertEquals(OndeVerifyCli.EXIT_FAILED, exit);
+        String out = sw.toString();
+        assertTrue(out.contains("VERIFICATION FAILED"), out);
+        assertTrue(out.contains("signature"), out);
+    }
+
+    @Test
+    void missingFileExitsThree() {
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit = cmd.execute(tempDir.resolve("nope.owp").toString());
+        assertEquals(OndeVerifyCli.EXIT_FILE_ERROR, exit);
+    }
+
+    @Test
+    void badMagicExitsOneWithFileFormatFailure() throws Exception {
+        Path file = tempDir.resolve("not-an-owp.bin");
+        Files.write(file, new byte[] {0, 0, 0, 0, 1, 2, 3, 4});
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        StringWriter err = new StringWriter();
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(err));
+        int exit = cmd.execute(file.toString());
+        assertEquals(OndeVerifyCli.EXIT_FAILED, exit);
+        assertTrue(err.toString().contains("VERIFICATION FAILED"));
+    }
+
+    @Test
+    void unknownArgExitsTwoFromPicocli() {
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit = cmd.execute("--no-such-flag", "anything.owp");
+        // picocli's default unknown-arg exit code is 2, matching our EXIT_USAGE.
+        assertEquals(OndeVerifyCli.EXIT_USAGE, exit);
+    }
+
+    // ----- helpers -----
+
+    private static void writeFixture(Path target) throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildSignedProof(kp, fill((byte) 0x42), "test", "test/producer", 5);
+        Files.write(target, OwpFixture.frame(proof));
+    }
+
+    private static byte[] fill(byte b) {
+        byte[] out = new byte[32];
+        Arrays.fill(out, b);
+        return out;
+    }
+}

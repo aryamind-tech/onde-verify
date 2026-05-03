@@ -45,12 +45,19 @@ message ProofSubject {
 // verifier reconstruct the root hash without replaying the full log.
 // The optional causal_links field (T31 §36.3) reports temporal
 // consistency assessments for any declared `intended_after` edges.
+// The optional corroboration field (T31 §36.1, prompt 05.04) reports
+// cross-producer attestation strength for the events covered. Both
+// are advisory: they enhance interpretability without changing the
+// cryptographic verdict (per T31 framing). Field 6 is additive; the
+// signature scope (OWP §5.3) already covers it because it sits
+// inside OndeWitnessProof fields 1-8.
 message ChainProof {
-  repeated bytes        anchors      = 1;  // genesis + snapshot heads + to_hash
-  repeated bytes        merkle_paths = 2;  // O(log N) sibling paths per anchor
-  string                algorithm    = 3;  // "SHA256"
-  bool                  full_audit   = 4;  // true = from genesis, no compaction
-  repeated CausalLink   causal_links = 5;  // T31 §36.3 — optional, advisory
+  repeated bytes          anchors        = 1;  // genesis + snapshot heads + to_hash
+  repeated bytes          merkle_paths   = 2;  // O(log N) sibling paths per anchor
+  string                  algorithm      = 3;  // "SHA256"
+  bool                    full_audit     = 4;  // true = from genesis, no compaction
+  repeated CausalLink     causal_links   = 5;  // T31 §36.3 — optional, advisory
+  CorroborationAnalysis   corroboration  = 6;  // T31 §36.1 — optional, advisory
 }
 
 message ProducerIdentity {
@@ -139,4 +146,27 @@ enum CausalAssessment {
   COHERENT   = 0;
   SUSPICIOUS = 1;
   IMPOSSIBLE = 2;
+}
+
+// T31 §36.1 — corroboration analysis (tawatur). Reports how widely
+// the events covered by this proof are independently attested by
+// other producers. The `corroboration_index` is the count of distinct
+// independent producers whose chains reference any event in
+// `subject` via `intended_after` (or other cross-chain links). A
+// higher index implies stronger joint testimony. This field is
+// advisory: a low index does not invalidate cryptographic
+// verification. The interpretation lives in
+// `io.onde.verify.analysis.AnalysisInterpreter`.
+message CorroborationAnalysis {
+  int32                       corroboration_index   = 1;
+  repeated string             corroborating_producers = 2;
+  CorroborationConfidence     confidence              = 3;
+  string                      note                    = 4;
+}
+
+enum CorroborationConfidence {
+  CORROBORATION_UNKNOWN = 0;
+  CORROBORATION_LOW     = 1;
+  CORROBORATION_MEDIUM  = 2;
+  CORROBORATION_HIGH    = 3;
 }
