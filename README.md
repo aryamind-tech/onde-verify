@@ -65,6 +65,41 @@ For proof generation from external event sources, see
 [Onde Witness](https://github.com/aryamind-tech/onde-witness). For the
 full producer-owned event store, see Onde Store.
 
+## Migration verification
+
+The `io.onde.verify.comparison` package compares two `.owp` streams to
+verify equivalence — useful when proving data moved cleanly from a
+legacy source system to a target (cloud) system. Deploy two Onde Witness
+instances (one per system), have each emit `.owp` files, then run the
+comparison.
+
+```java
+import io.onde.verify.comparison.ComparisonEngine;
+import io.onde.verify.comparison.ComparisonReport;
+
+ComparisonEngine engine = new ComparisonEngine();
+ComparisonReport report = engine.compare(sourceOwp, targetOwp);
+if (report.isEquivalent()) {
+    System.out.println("Migration verified: " + report.summary());
+} else {
+    System.err.println("Issues found: " + report.summary());
+}
+```
+
+Or via the CLI:
+
+```bash
+onde compare --source source.owp --target target.owp --report report.json
+```
+
+The v1 comparison is proof-level (per `SPEC_DECISIONS.md` D30): event
+counts, Merkle root agreement, time-window alignment, and the
+cryptographic integrity of each side independently. Per-event leaf
+comparison ships in v2 once the schema carries leaves inline. See the
+playbook at
+`onde/docs/playbooks/migration-verification.md` for the operational
+recipe and sales motion.
+
 ## Specification
 
 The canonical `.owp` Protobuf schema is `src/main/proto/onde_witness_proof.proto`.
