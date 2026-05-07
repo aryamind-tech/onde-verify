@@ -57,7 +57,10 @@ public final class OndeVerifyCli implements Callable<Integer> {
 
     @Spec CommandLine.Model.CommandSpec spec;
 
-    @Parameters(index = "0", description = "Path to the .owp file to verify.")
+    @Parameters(
+            index = "0",
+            arity = "0..1",
+            description = "Path to the .owp file to verify (required unless a subcommand is used).")
     Path owpFile;
 
     @Option(
@@ -92,6 +95,10 @@ public final class OndeVerifyCli implements Callable<Integer> {
         PrintWriter out = spec.commandLine().getOut();
         PrintWriter err = spec.commandLine().getErr();
 
+        if (owpFile == null) {
+            spec.commandLine().usage(err);
+            return EXIT_USAGE;
+        }
         if (!Files.isRegularFile(owpFile)) {
             err.println("error: file not found or not readable: " + owpFile);
             return EXIT_FILE_ERROR;
@@ -328,7 +335,9 @@ public final class OndeVerifyCli implements Callable<Integer> {
 
     /** CLI main entry point. */
     public static void main(String[] args) {
-        int exit = new CommandLine(new OndeVerifyCli()).execute(args);
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        cmd.addSubcommand("verify-content", new VerifyContentCommand());
+        int exit = cmd.execute(args);
         System.exit(exit);
     }
 }
