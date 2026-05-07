@@ -5,7 +5,7 @@
                              https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.onde</groupId>
+    <groupId>ma.aryamind.onde</groupId>
     <artifactId>onde-verify</artifactId>
     <version>0.1.0-SNAPSHOT</version>
     <packaging>jar</packaging>
@@ -21,7 +21,8 @@
         — this artifact is the precursor to the native/WASM verifier and
         must stay portable.
     </description>
-    <url>https://github.com/aryamind-tech/onde-verify</url>
+    <url>https://onde.io</url>
+    <inceptionYear>2026</inceptionYear>
 
     <licenses>
         <license>
@@ -30,6 +31,44 @@
             <distribution>repo</distribution>
         </license>
     </licenses>
+
+    <organization>
+        <name>Aryamind SARL</name>
+        <url>https://aryamind.ma</url>
+    </organization>
+
+    <developers>
+        <developer>
+            <id>othman</id>
+            <name>Othman Chahboune</name>
+            <email>releases@aryamind.ma</email>
+            <organization>Aryamind SARL</organization>
+            <organizationUrl>https://aryamind.ma</organizationUrl>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:git://github.com/aryamind-tech/onde-verify.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com:aryamind-tech/onde-verify.git</developerConnection>
+        <url>https://github.com/aryamind-tech/onde-verify/tree/main</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <issueManagement>
+        <system>GitHub</system>
+        <url>https://github.com/aryamind-tech/onde-verify/issues</url>
+    </issueManagement>
+
+    <distributionManagement>
+        <snapshotRepository>
+            <id>ossrh</id>
+            <url>https://s01.oss.sonatype.org/content/repositories/snapshots</url>
+        </snapshotRepository>
+        <repository>
+            <id>ossrh</id>
+            <url>https://s01.oss.sonatype.org/service/local/staging/deploy/maven2/</url>
+        </repository>
+    </distributionManagement>
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -59,6 +98,12 @@
         <spotless-maven-plugin.version>2.43.0</spotless-maven-plugin.version>
         <checkstyle.version>10.20.1</checkstyle.version>
         <google-java-format.version>1.22.0</google-java-format.version>
+
+        <!-- Release plugin versions (used only by the `release` profile). -->
+        <maven-source-plugin.version>3.3.1</maven-source-plugin.version>
+        <maven-javadoc-plugin.version>3.6.3</maven-javadoc-plugin.version>
+        <maven-gpg-plugin.version>3.2.4</maven-gpg-plugin.version>
+        <nexus-staging-maven-plugin.version>1.7.0</nexus-staging-maven-plugin.version>
     </properties>
 
     <dependencies>
@@ -68,9 +113,9 @@
              produced by code in onde-protocol; the dependency direction
              is one-way (verify → protocol). -->
         <dependency>
-            <groupId>io.onde</groupId>
+            <groupId>ma.aryamind.onde</groupId>
             <artifactId>onde-protocol</artifactId>
-            <version>0.1.0-SNAPSHOT</version>
+            <version>${project.version}</version>
         </dependency>
 
         <!-- protobuf-java is required to compile and run the generated
@@ -169,6 +214,43 @@
                 </configuration>
             </plugin>
 
+            <!-- Shaded uber-jar so `java -jar onde-verify-*-cli.jar foo.owp`
+                 works without a separate Class-Path / lib/ folder. The thin
+                 jar above remains the artifact pulled by libraries that
+                 already manage their own dependencies. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.6.0</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <createDependencyReducedPom>false</createDependencyReducedPom>
+                            <shadedArtifactAttached>true</shadedArtifactAttached>
+                            <shadedClassifierName>cli</shadedClassifierName>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>io.onde.verify.cli.OndeVerifyCli</mainClass>
+                                </transformer>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
             <plugin>
                 <groupId>com.github.os72</groupId>
                 <artifactId>protoc-jar-maven-plugin</artifactId>
@@ -261,4 +343,84 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+          Activated by `mvn -Prelease deploy`. Produces sources + javadoc
+          + GPG-signed artefacts and stages them to Sonatype OSSRH for
+          manual promotion. Dormant unless the GitHub Actions release
+          workflow runs on a v* tag push (no tags pushed at 07.01).
+
+          autoReleaseAfterClose=false keeps every release behind a manual
+          click on the Sonatype web UI for the first several releases.
+        -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>${maven-source-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>${maven-javadoc-plugin.version}</version>
+                        <configuration>
+                            <failOnError>false</failOnError>
+                            <doclint>none</doclint>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>${maven-gpg-plugin.version}</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                                <configuration>
+                                    <gpgArguments>
+                                        <arg>--pinentry-mode</arg>
+                                        <arg>loopback</arg>
+                                    </gpgArguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.plugins</groupId>
+                        <artifactId>nexus-staging-maven-plugin</artifactId>
+                        <version>${nexus-staging-maven-plugin.version}</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <serverId>ossrh</serverId>
+                            <nexusUrl>https://s01.oss.sonatype.org/</nexusUrl>
+                            <autoReleaseAfterClose>false</autoReleaseAfterClose>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
