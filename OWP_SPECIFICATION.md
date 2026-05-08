@@ -3,13 +3,13 @@
 | Field        | Value                                              |
 | ------------ | -------------------------------------------------- |
 | Document     | OWP_SPECIFICATION                                  |
-| Version      | 1.0.0                                              |
-| Status       | v1 launch — frozen for major version 1             |
+| Version      | 1.0.1                                              |
+| Status       | v1 launch — frozen for major version 1 (patch v1.0.1: §5.1 prose correction) |
 | License      | Apache 2.0                                         |
 | Repository   | `github.com/onde-io/onde-verify` (canonical proto) |
 | Mirror       | `github.com/onde-io/spec/OWP_SPECIFICATION.md`     |
 | Audience     | Implementers of `.owp` producers and verifiers     |
-| Spec basis   | Onde technical spec v2.3 §T30, §T31                |
+| Spec basis   | Onde technical spec v3.0 §3.3, §4 (supersedes v2.3 §T30, §T31) |
 
 This document is the implementer-facing specification of the Onde
 Witness Proof file format (`.owp`). Anyone reading only this document
@@ -337,29 +337,45 @@ computed hashes (anchors, leaf hashes inside `merkle_paths`), so
 verifiers that consume only `.owp` files do not need to recompute
 chain hashes from event payloads.
 
-For the segment-internal chain hash, the canonical preimage is the
-concatenation, in fixed order:
+The canonical preimage is the byte sequence produced by
+`io.onde.protocol.chain.HashComputer.preimage(...)` and documented
+normatively in **Onde technical specification v3.0 §3.3**. v3.0 §3.3
+is the authoritative source if this section and §3.3 ever diverge;
+this section reproduces §3.3 verbatim for self-contained reading.
 
 ```
-preimage(event) =
-    parent_hash               (32 bytes, raw)
- || hlc                       (8 bytes, big-endian int64)
- || schema_hash               (32 bytes, raw)
- || producer_key_fingerprint  (32 bytes, raw — SHA-256 of SPKI DER)
- || payload                   (variable, raw event bytes)
- || intended_after            (variable; concatenation of zero or more 32-byte hashes)
+preimage = parent_hash                                  (32 raw bytes)
+        ‖ hlc                                           (8 bytes,  big-endian signed int64)
+        ‖ schema_hash                                   (32 raw bytes)
+        ‖ producer_key_fingerprint                      (32 raw bytes)
+        ‖ intended_after_total_bytes                    (4 bytes,  big-endian signed int32, value = N × 32)
+        ‖ intended_after[0..N-1]                        (N × 32 raw bytes, concatenated)
+        ‖ payload_length                                (4 bytes,  big-endian signed int32)
+        ‖ payload                                       (payload_length raw bytes)
+
+event_hash = SHA-256(preimage)
 ```
 
-`chain_hash(event) = SHA-256(preimage(event))`.
+The first four fields are fixed-size and concatenate without length
+prefixes. Only `intended_after` and `payload` carry length prefixes
+(`intended_after_total_bytes` and `payload_length`, both 4-byte
+big-endian signed int32 per Java's `DataOutputStream.writeInt`).
 
 The genesis predecessor (the first event of a log) uses 32 zero
-bytes as `parent_hash`. An event with no `intended_after` references
-contributes zero bytes to that slot.
+bytes as `parent_hash`. An event with no `intended_after` entries
+encodes `intended_after_total_bytes = 0` followed by zero hash bytes.
 
-This preimage is fixed-order, length-implicit (lengths are derived
-from the surrounding event encoding, not embedded), and avoids any
-varint or framing — making it trivially reproducible across
-languages.
+`producer_key_fingerprint` is the SHA-256 of the producer's
+DER-encoded `SubjectPublicKeyInfo` (RFC 5280 §4.1) — NOT the raw
+public key bytes. `hlc` is encoded as a Java big-endian signed
+64-bit integer; negative values use two's-complement encoding (e.g.
+`−1` encodes as `ff ff ff ff ff ff ff ff`).
+
+Two reference golden vectors with full preimage hex and SHA-256
+hash values are documented in v3.0 §3.3 and committed as a
+machine-readable corpus at `onde-verify-python/tests/fixtures/
+canonical-vectors.json`. Any conforming producer or verifier MUST
+reproduce both vectors byte-for-byte.
 
 ### 5.2 Merkle tree
 
@@ -766,6 +782,17 @@ verifiers to reject the proof.
 
 ## Appendix C. Change log
 
-- **1.0.0** — initial publication, frozen for v1 launch. Schema
-  matches Onde technical specification v2.3 §T30 with §T31
+- **1.0.1** (2026-05-08) — §5.1: corrected preimage algorithm to match
+  Onde technical specification v3.0 §3.3 / `HashComputer.preimage()`.
+  The v1.0.0 §5.1 algorithm had stale field order (`payload` before
+  `intended_after` instead of `intended_after` before `payload`) and a
+  self-contradictory "length-implicit, no framing" description that
+  did not match the live Java implementation (which embeds 4-byte
+  big-endian length prefixes for both `intended_after_total_bytes`
+  and `payload_length`). The wire format is unchanged; only the
+  documentation prose is corrected. No code, no `.owp` file format
+  change, no verifier behaviour change. Resolves finding F-1 from
+  09.06 Phase 1 (`onde-verify-python/findings.md`).
+- **1.0.0** (2026-05-03) — initial publication, frozen for v1 launch.
+  Schema matches Onde technical specification v2.3 §T30 with §T31
   extensions applied to `ContractProof` and `ChainProof`.
