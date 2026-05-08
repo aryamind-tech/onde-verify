@@ -1,77 +1,104 @@
 # Onde Verify
 
-Standalone verification library for the Onde Witness Proof (`.owp`) file
-format.
+Open-source verification for Onde proofs. Library, CLI, and (post-launch) browser-based
+verifier — all Apache 2.0, all infrastructure-free, all the trust anchor for the Onde
+ecosystem.
 
-## Status
+## Quickstart
 
-v1 launch. Apache 2.0 licensed — verifiability must be universal.
+In your terminal, after building locally with `mvn install`:
 
-## What it does
+```bash
+java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar your-file.owp
+```
 
-- Parses `.owp` files (CBOR header + Protobuf payload).
-- Verifies chain integrity (hash chain validation).
-- Verifies signatures (ECDSA P-256).
-- Verifies Merkle proofs.
-- Returns clear verification results.
-
-## What it does NOT do
-
-- Generate `.owp` files. Use [Onde Witness](https://github.com/aryamind-tech/onde-witness)
-  for that.
-- Store events. Use Onde Store for that.
-- Run as a service. This is a library; embed it in any Java application,
-  or use it through the `onde-cli` tool.
-
-## Usage
-
-Maven coordinates:
+In your Java project:
 
 ```xml
 <dependency>
-    <groupId>io.onde</groupId>
+    <groupId>ma.aryamind.onde</groupId>
     <artifactId>onde-verify</artifactId>
     <version>0.1.0-SNAPSHOT</version>
 </dependency>
 ```
 
-Embedding from Java (skeleton — full API lands in subsequent prompts):
+In your browser, post-launch: visit <https://verify.aryamind.ma> and drop a `.owp` file.
 
-```java
-import io.onde.verify.Verifier;
+> **Maven Central / GitHub Releases binary:** the canonical CLI jar publishes to Maven Central
+> and the GitHub Releases page once `0.1.0` ships (gated on the validation gate per
+> [`STRATEGY_DECISIONS.md`](https://github.com/aryamind-tech/onde/blob/main/STRATEGY_DECISIONS.md)).
+> Until then, build locally with `mvn install` from this repo. The CLI jar is shaded into
+> `onde-verify-0.1.0-SNAPSHOT-cli.jar` so it runs as a single self-contained executable.
 
-// var result = Verifier.verify(Files.readAllBytes(Paths.get("proof.owp")));
-// if (result.allVerified()) { ... }
+## What this is
+
+Onde Verify checks that `.owp` files are cryptographically valid: correct signatures, intact
+hash chain, valid Merkle inclusions, no tampering. Verification is fully local — no upload, no
+server, no trust in the verifier provider.
+
+Verification is open source and Apache 2.0 licensed because verifiability that depends on a
+vendor remaining operational is not real verifiability. Your `.owp` files remain verifiable
+forever using any compatible implementation. Aryamind disappearing from the market does not
+invalidate proofs you produced under contract.
+
+The library's runtime dependency budget is fixed and minimal so it can compile to a static
+native binary (GraalVM `native-image`) and to WebAssembly:
+
+- `protobuf-java` — payload deserialisation
+- `jackson-dataformat-cbor` — `.owp` file header decoding
+- `bcprov-jdk18on` — ECDSA P-256 signature verification
+- `picocli` — CLI argument parsing (zero transitive deps)
+
+Adding any other runtime dependency requires a hard justification — CI enforces this with a
+dependency-tree audit.
+
+## Status
+
+- **Version**: `0.1.0-SNAPSHOT` (publishes as `0.1.0` on Maven Central + GitHub Releases after
+  the validation gate)
+- **License**: Apache 2.0 — see [LICENSE](LICENSE)
+- **Coordinates**: `ma.aryamind.onde:onde-verify:0.1.0-SNAPSHOT`
+- **Distribution**:
+  - Maven Central jar (`ma.aryamind.onde:onde-verify`) — canonical
+  - Shaded CLI jar (`*-cli.jar`) attached as a GitHub Release for non-Java auditors
+  - Browser WASM build at `verify.aryamind.ma` (see
+    [`onde-verify-wasm`](https://github.com/aryamind-tech/onde-verify-wasm))
+- **Java**: 21 minimum
+
+## CLI usage
+
+After `mvn package`, the shaded jar carries an executable manifest:
+
+```bash
+java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar payments-2026.owp
 ```
 
-## Architecture
+Common flags:
 
-This library has no infrastructure dependencies. It contains no server
-code, no Kafka consumers, no service infrastructure — only verification
-primitives and the canonical schema needed to parse a `.owp` file.
+| Flag                   | Purpose                                                                                |
+|------------------------|----------------------------------------------------------------------------------------|
+| `--public-key <file>`  | Pin a producer key (PEM `SubjectPublicKeyInfo`). Without this flag the verifier extracts the key from the proof's `ProducerIdentity` and accepts any fingerprint. |
+| `--verbose`            | Print attribution detail for the failing check.                                        |
+| `--json`               | Machine-parseable verification report on stdout.                                       |
+| `--strict`             | Exit non-zero on any T31 advisory warning, not just hard verification failures.        |
 
-The runtime dependency budget is fixed:
-
-- `protobuf-java` — payload deserialisation.
-- `jackson-dataformat-cbor` — file header decoding.
-- `bcprov-jdk18on` — ECDSA P-256 signature verification.
-- `picocli` — `onde-verify` CLI argument parsing (zero transitive deps).
-
-Adding any other runtime dependency requires a hard justification, since
-the verifier is intended to be compiled to native and WASM. CI enforces
-this with a dependency-tree audit; see `.github/workflows/ci.yml`.
-
-For proof generation from external event sources, see
-[Onde Witness](https://github.com/aryamind-tech/onde-witness). For the
-full producer-owned event store, see Onde Store.
+**Exit codes:** `0` VERIFIED, `1` verification failed, `2` usage error, `3` file error.
 
 ## Migration verification
 
-The `io.onde.verify.comparison` package compares two `.owp` streams to
-verify equivalence — useful when proving data moved cleanly from a
-legacy source system to a target (cloud) system. Deploy two Onde Witness
-instances (one per system), have each emit `.owp` files, then run the
+The `io.onde.verify.comparison` package compares two `.owp` streams to verify equivalence —
+useful when proving data moved cleanly from a legacy source system to a target (cloud) system.
+Deploy two Onde Witness instances (one per system), have each emit `.owp` files, then run the
 comparison.
+
+CLI:
+
+```bash
+java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar compare \
+  --source source.owp --target target.owp --report report.json
+```
+
+Java:
 
 ```java
 import io.onde.verify.comparison.ComparisonEngine;
@@ -79,96 +106,80 @@ import io.onde.verify.comparison.ComparisonReport;
 
 ComparisonEngine engine = new ComparisonEngine();
 ComparisonReport report = engine.compare(sourceOwp, targetOwp);
-if (report.isEquivalent()) {
-    System.out.println("Migration verified: " + report.summary());
-} else {
-    System.err.println("Issues found: " + report.summary());
-}
 ```
 
-Or via the CLI:
-
-```bash
-onde compare --source source.owp --target target.owp --report report.json
-```
-
-The v1 comparison is proof-level (per `SPEC_DECISIONS.md` D30): event
-counts, Merkle root agreement, time-window alignment, and the
-cryptographic integrity of each side independently. Per-event leaf
-comparison ships in v2 once the schema carries leaves inline. See the
-playbook at
-`onde/docs/playbooks/migration-verification.md` for the operational
-recipe and sales motion.
+The v1 comparison is proof-level (per `SPEC_DECISIONS.md` D30): event counts, Merkle-root
+agreement, time-window alignment, and the cryptographic integrity of each side independently.
+Per-event leaf comparison ships in v2 once the schema carries leaves inline. The full
+operational recipe lives at
+[`onde/docs/playbooks/migration-verification.md`](https://github.com/aryamind-tech/onde/blob/main/docs/playbooks/migration-verification.md).
 
 ## Specification
 
-The canonical `.owp` Protobuf schema is `src/main/proto/onde_witness_proof.proto`.
-It is reproduced verbatim from section T30 of the Onde technical
-specification, with the T31 analysis extensions
-(`CommitmentTimingAnalysis`, `CausalLink`) attached to `ContractProof` and
-`ChainProof` respectively. The on-disk file format wraps that payload in
-a CBOR header described by `owp_header.proto`.
+The canonical `.owp` Protobuf schema is `src/main/proto/onde_witness_proof.proto`. It is
+reproduced verbatim from section T30 of the Onde technical specification, with T31 analysis
+extensions (`CommitmentTimingAnalysis`, `CausalLink`) attached to `ContractProof` and
+`ChainProof` respectively. The on-disk file format wraps that payload in a CBOR header
+described by `owp_header.proto`.
 
-Field numbers in the published schema are frozen. New fields take new
-numbers; existing ones never get reused or renumbered.
+Field numbers in the published schema are frozen. New fields take new numbers; existing ones
+never get reused or renumbered.
 
-## Build
+## License
 
-```
+Apache License 2.0 — see [LICENSE](LICENSE). The artefact is signed with the Aryamind release
+key (fingerprint published in
+[`onde-protocol/docs/release-gpg-key.md`](https://github.com/aryamind-tech/onde-protocol/blob/main/docs/release-gpg-key.md)).
+
+---
+
+## For contributors
+
+### Build
+
+```bash
 mvn clean verify
 ```
 
-Requires JDK 21 and Maven 3.9+. `protoc` is downloaded by the
-`protoc-jar-maven-plugin`; you do not need a system install.
+Requires JDK 21 and Maven 3.9+. `protoc` is downloaded by the `protoc-jar-maven-plugin`; you
+do not need a system install. The build depends on `ma.aryamind.onde:onde-protocol` —
+build that first with `cd ../onde-protocol && mvn install` if working from a fresh clone.
 
 To audit the runtime dependency tree (it must stay minimal):
 
-```
+```bash
 mvn dependency:tree
 ```
 
-## CLI usage
+### Native image
 
-`onde-verify` is the standalone verifier entry point. After
-`mvn package`, the jar in `target/` carries an executable manifest:
+`OndeVerifyCli` is designed to compile to a static native binary under GraalVM. With a
+GraalVM 21+ JDK on the path:
 
-```
-java -jar target/onde-verify-0.1.0-SNAPSHOT.jar payments-2026.owp
-```
-
-Flags:
-
-- `--public-key <file>` — pin a producer key (PEM SubjectPublicKeyInfo).
-  Without this flag, the verifier extracts the key from the proof's
-  `ProducerIdentity` and accepts any fingerprint.
-- `--verbose` — print attribution detail for the failing check.
-- `--json` — machine-parseable verification report on stdout.
-- `--strict` — exit non-zero on any T31 advisory warning.
-
-Exit codes: `0` VERIFIED, `1` verification failed, `2` usage error,
-`3` file error.
-
-## Native image
-
-`OndeVerifyCli` is designed to compile to a static native binary
-under GraalVM. With a GraalVM 21+ JDK on the path:
-
-```
+```bash
 mvn package
 native-image \
   --no-fallback \
-  -jar target/onde-verify-0.1.0-SNAPSHOT.jar \
+  -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar \
   -H:Name=onde-verify \
   -H:IncludeResources=".*\\.proto$" \
   --initialize-at-build-time=org.bouncycastle
 ./onde-verify file.owp
 ```
 
-The resulting binary runs without a JVM. Reachability metadata for
-protobuf and BouncyCastle is the only configuration required; picocli
-emits its own at compile time when `picocli-codegen` is on the
-annotation-processor path. WASM compilation lands in prompt 05.05.
+The resulting binary runs without a JVM. Reachability metadata for protobuf and BouncyCastle
+is the only configuration required; picocli emits its own at compile time when
+`picocli-codegen` is on the annotation-processor path.
 
-## License
+### WASM
 
-Apache 2.0 — see [LICENSE](LICENSE).
+The WebAssembly build lives in
+[`onde-verify-wasm`](https://github.com/aryamind-tech/onde-verify-wasm) — a sibling Apache
+2.0 module that consumes this verifier and ships it as the in-browser experience at
+`verify.aryamind.ma`.
+
+### Release
+
+The Maven Central release pipeline lives in `.github/workflows/release.yml` and lies dormant
+until a `v*` tag is pushed. The first publication is `v0.1.0-RC1` after the validation gate
+passes. Setup details: [`onde/docs/maven-central-setup.md`](https://github.com/aryamind-tech/onde/blob/main/docs/maven-central-setup.md).
