@@ -145,7 +145,10 @@ class OwpVerifierTest {
 
         OwpFile parsed = OwpFileReader.parse(file);
         VerificationReport report = OwpVerifier.verify(parsed);
-        assertEquals(VerificationReport.Result.ERROR, report.result());
+        // F-4(a): public Result is 2-state (VERIFIED/FAILED). Pre-collapse this surfaced as ERROR
+        // because producer_identity is a structural pre-flight check, not a crypto check —
+        // attribution preserves the distinction.
+        assertEquals(VerificationReport.Result.FAILED, report.result());
         assertEquals("producer_identity", report.failure().check());
         assertEquals("ProducerIdentity.key_fingerprint", report.failure().attribution());
     }
@@ -161,7 +164,8 @@ class OwpVerifierTest {
         // Pin a trust set that does NOT contain the producer's fingerprint.
         VerificationReport report =
                 OwpVerifier.verify(parsed, null, java.util.Set.of("00".repeat(32)));
-        assertEquals(VerificationReport.Result.ERROR, report.result());
+        // F-4(a): trust-set rejection collapses to FAILED; check() identifies the axis.
+        assertEquals(VerificationReport.Result.FAILED, report.result());
         assertEquals("producer_identity", report.failure().check());
     }
 

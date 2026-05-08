@@ -27,7 +27,7 @@ import java.util.Objects;
  * Structured outcome of {@link OwpVerifier#verify}. The report carries:
  *
  * <ul>
- *   <li>An overall {@link Result} (PASS, FAIL, or ERROR).
+ *   <li>An overall {@link Result} (VERIFIED or FAILED — 2-state per OWP §7).
  *   <li>An ordered map of named checks → per-check {@link CheckStatus}, mirroring the text-output
  *       lines the CLI prints. Order is insertion order so callers can rely on a deterministic
  *       presentation across runs.
@@ -40,6 +40,11 @@ import java.util.Objects;
  *
  * <p>Both the text output and the {@code --json} output of the CLI are derived deterministically
  * from this record — no presentation logic lives outside this type's fields.
+ *
+ * <p>F-4(a): the public {@link Result} surface is 2-state to match OWP §7's PASS/FAIL contract.
+ * Earlier revisions distinguished a third {@code ERROR} state for "couldn't structurally complete
+ * verification". That distinction now lives in {@link Failure#attribution} so the public API stays
+ * 2-state while diagnostic detail is preserved for human / structured consumers.
  */
 public record VerificationReport(
         Result result,
@@ -58,16 +63,20 @@ public record VerificationReport(
         warnings = List.copyOf(warnings);
     }
 
-    /** Top-level outcome the CLI translates to exit code 0 (PASS) or 1 (FAIL/ERROR). */
+    /**
+     * Top-level outcome (OWP §7 — 2-state). The CLI translates VERIFIED → exit 0, FAILED → exit 1.
+     * Structural-failure detail (what previously surfaced as a separate ERROR state) is preserved
+     * in {@link Failure#attribution}, NOT in the top-level Result. See F-4(a) in the findings log.
+     */
     public enum Result {
         /** Every check ran and every check passed. */
         VERIFIED,
 
-        /** At least one cryptographic check FAILed. */
-        FAILED,
-
-        /** Verification could not run to completion — bad inputs, framing error, etc. */
-        ERROR
+        /**
+         * At least one check failed, OR verification could not structurally complete. Inspect
+         * {@link Failure#check} and {@link Failure#attribution} for which axis failed and why.
+         */
+        FAILED
     }
 
     /** Per-check status. */
@@ -139,11 +148,17 @@ public record VerificationReport(
             return new VerificationReport(r, checks, failure, subject, eventsVerified, warnings);
         }
 
+        /**
+         * Build a FAILED report for a structural / pre-cryptographic-check failure (bad framing,
+         * unparseable input, missing required field). Per F-4(a), the public Result is FAILED —
+         * the structural nature of the failure is recorded in {@code attribution} so consumers
+         * can distinguish "crypto check failed" from "couldn't structurally complete".
+         */
         public VerificationReport buildAsError(String check, String reason, String attribution) {
             this.failure = new Failure(check, reason, attribution);
             checks.put(check, CheckStatus.FAIL);
             return new VerificationReport(
-                    Result.ERROR, checks, failure, subject, eventsVerified, warnings);
+                    Result.FAILED, checks, failure, subject, eventsVerified, warnings);
         }
     }
 }
