@@ -99,6 +99,28 @@ class OwpFileWriterTest {
         assertArrayEquals(OwpFileWriter.encode(proof), onDisk);
     }
 
+    /**
+     * F-3: OWP §3.2 mandates producers emit canonical (definite-length) CBOR. Verifiers must
+     * accept either form, but encoding must be definite-length. Definite-length CBOR map for
+     * {@code n} fields where {@code n < 24} is encoded as the single byte {@code 0xA0 | n}.
+     * Indefinite-length is {@code 0xBF} followed by key/value pairs and a {@code 0xFF} break
+     * byte. Header has 6 fields (v, len, alg, h, ct, enc), so the canonical first byte is
+     * {@code 0xA6}.
+     */
+    @Test
+    void headerIsCanonicalDefiniteLengthCbor() throws Exception {
+        byte[] header = OwpFileWriter.encodeHeader(42, sha256("payload".getBytes()));
+        assertEquals(
+                (byte) 0xA6,
+                header[0],
+                "OWP §3.2 — CBOR header MUST be a definite-length map; indefinite-length 0xBF"
+                        + " is not canonical. First byte must be 0xA6 (definite-length 6-field map).");
+        // Also assert NO 0xFF break byte appears at the end (which would indicate indefinite).
+        assertTrue(
+                header[header.length - 1] != (byte) 0xFF,
+                "definite-length encoding has no 0xFF break byte trailer");
+    }
+
     @Test
     void encodeHeaderRejectsBadHashLength() {
         assertThrows(

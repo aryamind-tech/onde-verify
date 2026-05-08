@@ -108,7 +108,12 @@ public final class OwpFileWriter {
 
         ByteArrayOutputStream sink = new ByteArrayOutputStream();
         try (CBORGenerator gen = CBOR_FACTORY.createGenerator(sink)) {
-            gen.writeStartObject();
+            // F-3 / OWP §3.2: emit definite-length CBOR map (canonical form). Jackson's no-arg
+            // writeStartObject() defaults to indefinite-length (0xBF prefix); the sized variant
+            // emits a definite-length header (0xA<n> for n<24, 0xB8 0x<n> for 24..255). Spec §3.2
+            // says producers MUST emit canonical (definite-length); verifiers MUST accept either.
+            // Field count is 6 — v, len, alg, h, ct, enc — so the header is 0xA6.
+            gen.writeStartObject(/* forValue= */ null, /* size= */ 6);
             gen.writeNumberField("v", HEADER_SCHEMA_VERSION);
             gen.writeNumberField("len", payloadLength);
             gen.writeStringField("alg", HASH_ALGORITHM);
