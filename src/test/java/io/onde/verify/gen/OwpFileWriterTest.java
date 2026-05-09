@@ -100,12 +100,11 @@ class OwpFileWriterTest {
     }
 
     /**
-     * F-3: OWP §3.2 mandates producers emit canonical (definite-length) CBOR. Verifiers must
-     * accept either form, but encoding must be definite-length. Definite-length CBOR map for
-     * {@code n} fields where {@code n < 24} is encoded as the single byte {@code 0xA0 | n}.
-     * Indefinite-length is {@code 0xBF} followed by key/value pairs and a {@code 0xFF} break
-     * byte. Header has 6 fields (v, len, alg, h, ct, enc), so the canonical first byte is
-     * {@code 0xA6}.
+     * F-3: OWP §3.2 mandates producers emit canonical (definite-length) CBOR. Verifiers must accept
+     * either form, but encoding must be definite-length. Definite-length CBOR map for {@code n}
+     * fields where {@code n < 24} is encoded as the single byte {@code 0xA0 | n}. Indefinite-length
+     * is {@code 0xBF} followed by key/value pairs and a {@code 0xFF} break byte. Header has 6
+     * fields (v, len, alg, h, ct, enc), so the canonical first byte is {@code 0xA6}.
      */
     @Test
     void headerIsCanonicalDefiniteLengthCbor() throws Exception {

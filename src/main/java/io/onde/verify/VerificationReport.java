@@ -150,9 +150,9 @@ public record VerificationReport(
 
         /**
          * Build a FAILED report for a structural / pre-cryptographic-check failure (bad framing,
-         * unparseable input, missing required field). Per F-4(a), the public Result is FAILED —
-         * the structural nature of the failure is recorded in {@code attribution} so consumers
-         * can distinguish "crypto check failed" from "couldn't structurally complete".
+         * unparseable input, missing required field). Per F-4(a), the public Result is FAILED — the
+         * structural nature of the failure is recorded in {@code attribution} so consumers can
+         * distinguish "crypto check failed" from "couldn't structurally complete".
          */
         public VerificationReport buildAsError(String check, String reason, String attribution) {
             this.failure = new Failure(check, reason, attribution);

@@ -64,6 +64,8 @@ public final class OwpVerifier {
     /** Step-pair length on the wire for sibling-paths per OWP §5.2. */
     private static final int WIRE_STEP_BYTES = 33;
 
+    private static final int HASH_LENGTH = 32;
+
     private OwpVerifier() {}
 
     /** Verify with no pinned key and a wildcard trust set. Convenience for the common case. */
@@ -195,10 +197,14 @@ public final class OwpVerifier {
         }
         rb.pass("chain_integrity");
 
-        // §7 step 13 — Merkle path reconstruction. Per SPEC_DECISIONS.md D26 the v1 full-audit
-        // base case emits an empty merkle_paths[0], in which case we treat the structural
-        // anchor pair (genesis + segment root) as authoritative — the cryptographic anchor here
-        // is the signature over fields 1–8 (which binds the anchors), not a leaf-to-anchor walk.
+        // §7 step 13 — Merkle path reconstruction.
+        //
+        // Two encoding shapes per OWP §5.2 + D43.8 (multi-segment leaf-prefix):
+        //   - Empty path: SKIP reconstruction (single-segment full-audit base case per
+        //     SPEC_DECISIONS.md D26 / D43.5; signature binding is sufficient).
+        //   - Non-empty path: [32-byte leaf hash][33-byte sibling step]*. Parse the leaf prefix,
+        //     walk the steps, compare against anchors[i] (= segment_root for the segment whose
+        //     boundary event the leaf names, per D43.2 R3).
         boolean inclusionOk = true;
         for (int i = 1; i < chain.getAnchorsCount(); i++) {
             byte[] path = chain.getMerklePaths(i - 1).toByteArray();
@@ -206,22 +212,37 @@ public final class OwpVerifier {
                 // Full-audit base case. No reconstruction; signature binding is sufficient.
                 continue;
             }
-            if (path.length % WIRE_STEP_BYTES != 0) {
+            // D43.8 wire format: at least 32 bytes (leaf prefix), then step bytes that MUST be a
+            // multiple of 33.
+            if (path.length < HASH_LENGTH) {
                 rb.fail(
                         "merkle_inclusion",
                         "merkle_paths["
                                 + (i - 1)
                                 + "] length "
                                 + path.length
-                                + " is not a multiple of 33 bytes",
+                                + " is shorter than the 32-byte leaf prefix required by D43.8",
                         "ChainProof.merkle_paths[" + (i - 1) + "]");
                 return rb.build();
             }
-            byte[] seed = chain.getAnchors(i - 1).toByteArray();
+            int stepBytes = path.length - HASH_LENGTH;
+            if (stepBytes % WIRE_STEP_BYTES != 0) {
+                rb.fail(
+                        "merkle_inclusion",
+                        "merkle_paths["
+                                + (i - 1)
+                                + "] step bytes "
+                                + stepBytes
+                                + " (after the 32-byte leaf prefix) is not a multiple of 33",
+                        "ChainProof.merkle_paths[" + (i - 1) + "]");
+                return rb.build();
+            }
+            byte[] leaf = Arrays.copyOfRange(path, 0, HASH_LENGTH);
+            byte[] steps = Arrays.copyOfRange(path, HASH_LENGTH, path.length);
             byte[] anchor = chain.getAnchors(i).toByteArray();
             byte[] reconstructed;
             try {
-                reconstructed = walk(seed, path);
+                reconstructed = walk(leaf, steps);
             } catch (IllegalArgumentException e) {
                 rb.fail(
                         "merkle_inclusion",

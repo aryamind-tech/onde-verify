@@ -244,6 +244,151 @@ class OwpVerifierTest {
         assertEquals("chain_integrity", report.failure().check());
     }
 
+    // ----- D43.8 multi-segment tests -----
+
+    /**
+     * D43.8 / D43.5 — a 1-segment build of buildMultiSegmentSignedProof should produce the same
+     * shape as the legacy single-segment encoding (anchors=[genesis, root], paths=[empty]).
+     */
+    @Test
+    void multiSegmentSingleSegmentDegeneratesToLegacyShape() throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildMultiSegmentSignedProof(
+                        kp, /* segmentCount= */ 1, /* leavesPerSegment= */ 4, "ms", "ms/p", 11);
+        OwpFile parsed = OwpFileReader.parse(OwpFixture.frame(proof));
+        VerificationReport report = OwpVerifier.verify(parsed);
+        assertEquals(VerificationReport.Result.VERIFIED, report.result());
+        assertEquals(2, proof.getChainProof().getAnchorsCount());
+        assertEquals(1, proof.getChainProof().getMerklePathsCount());
+        assertTrue(
+                proof.getChainProof().getMerklePaths(0).isEmpty(),
+                "single-segment path must remain empty (D43.5 compatibility)");
+    }
+
+    /**
+     * D43.8 — a 2-segment build emits anchors=[genesis, root_0, root_1] with merkle_paths[0]
+     * non-empty (boundary event of segment 0 + inclusion path) and merkle_paths[1] empty.
+     */
+    @Test
+    void multiSegmentTwoSegmentVerifiesWithLeafPrefixedPath() throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildMultiSegmentSignedProof(kp, 2, 5, "ms", "ms/p", 12);
+        assertEquals(3, proof.getChainProof().getAnchorsCount());
+        assertEquals(2, proof.getChainProof().getMerklePathsCount());
+        byte[] firstPath = proof.getChainProof().getMerklePaths(0).toByteArray();
+        byte[] secondPath = proof.getChainProof().getMerklePaths(1).toByteArray();
+        assertTrue(firstPath.length >= 32, "first path must contain at least the leaf prefix");
+        assertEquals(0, secondPath.length, "last segment's path must be empty (full-audit)");
+
+        OwpFile parsed = OwpFileReader.parse(OwpFixture.frame(proof));
+        VerificationReport report = OwpVerifier.verify(parsed);
+        assertEquals(VerificationReport.Result.VERIFIED, report.result());
+        assertEquals(VerificationReport.CheckStatus.PASS, report.checks().get("merkle_inclusion"));
+    }
+
+    /** D43.8 — 3- and 5-segment proofs verify cleanly (more boundary events to cross). */
+    @Test
+    void multiSegmentThreeAndFiveSegmentVerify() throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        for (int segCount : new int[] {3, 5}) {
+            OndeWitnessProof proof =
+                    OwpFixture.buildMultiSegmentSignedProof(kp, segCount, 7, "ms", "ms/p", 13);
+            assertEquals(segCount + 1, proof.getChainProof().getAnchorsCount());
+            assertEquals(segCount, proof.getChainProof().getMerklePathsCount());
+            OwpFile parsed = OwpFileReader.parse(OwpFixture.frame(proof));
+            VerificationReport report = OwpVerifier.verify(parsed);
+            assertEquals(
+                    VerificationReport.Result.VERIFIED,
+                    report.result(),
+                    "segCount=" + segCount + " must verify");
+        }
+    }
+
+    /**
+     * D43.8 — flipping a byte inside the leaf prefix of a multi-segment path must FAIL with
+     * merkle_inclusion. The leaf no longer matches its sibling path's root.
+     */
+    @Test
+    void multiSegmentTamperedLeafFailsAtMerkleReconstruct() throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildMultiSegmentSignedProof(kp, 2, 5, "ms", "ms/p", 14);
+        // Flip a byte in merkle_paths[0]'s leaf prefix (first 32 bytes).
+        byte[] tamperedPath = proof.getChainProof().getMerklePaths(0).toByteArray();
+        tamperedPath[3] ^= (byte) 0xFF;
+        OndeWitnessProof tampered =
+                proof.toBuilder()
+                        .setChainProof(
+                                proof.getChainProof().toBuilder()
+                                        .setMerklePaths(
+                                                0,
+                                                com.google.protobuf.ByteString.copyFrom(
+                                                        tamperedPath))
+                                        .build())
+                        .build();
+        OwpFile parsed = OwpFileReader.parse(OwpFixture.frame(tampered));
+        VerificationReport report = OwpVerifier.verify(parsed);
+        assertEquals(VerificationReport.Result.FAILED, report.result());
+        assertEquals("merkle_inclusion", report.failure().check());
+    }
+
+    /** D43.8 — flipping a byte inside the SIBLING portion of a multi-segment path must FAIL. */
+    @Test
+    void multiSegmentTamperedSiblingFailsAtMerkleReconstruct() throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildMultiSegmentSignedProof(kp, 2, 5, "ms", "ms/p", 15);
+        // Flip a byte well inside the steps portion (index 32 + 5 = 37, inside the first sibling).
+        byte[] tamperedPath = proof.getChainProof().getMerklePaths(0).toByteArray();
+        assertTrue(tamperedPath.length > 37, "path must have at least one sibling step");
+        tamperedPath[37] ^= (byte) 0xFF;
+        OndeWitnessProof tampered =
+                proof.toBuilder()
+                        .setChainProof(
+                                proof.getChainProof().toBuilder()
+                                        .setMerklePaths(
+                                                0,
+                                                com.google.protobuf.ByteString.copyFrom(
+                                                        tamperedPath))
+                                        .build())
+                        .build();
+        OwpFile parsed = OwpFileReader.parse(OwpFixture.frame(tampered));
+        VerificationReport report = OwpVerifier.verify(parsed);
+        assertEquals(VerificationReport.Result.FAILED, report.result());
+        assertEquals("merkle_inclusion", report.failure().check());
+    }
+
+    /**
+     * D43.8 — a path shorter than 32 bytes (truncated leaf prefix) must FAIL with the malformed-
+     * path attribution rather than silently passing.
+     */
+    @Test
+    void multiSegmentTruncatedLeafPrefixFailsAtMalformedPath() throws Exception {
+        KeyPair kp = OwpFixture.newKeyPair();
+        OndeWitnessProof proof =
+                OwpFixture.buildMultiSegmentSignedProof(kp, 2, 5, "ms", "ms/p", 16);
+        byte[] tamperedPath = proof.getChainProof().getMerklePaths(0).toByteArray();
+        byte[] truncated = Arrays.copyOf(tamperedPath, 16); // half the leaf prefix
+        OndeWitnessProof tampered =
+                proof.toBuilder()
+                        .setChainProof(
+                                proof.getChainProof().toBuilder()
+                                        .setMerklePaths(
+                                                0,
+                                                com.google.protobuf.ByteString.copyFrom(truncated))
+                                        .build())
+                        .build();
+        OwpFile parsed = OwpFileReader.parse(OwpFixture.frame(tampered));
+        VerificationReport report = OwpVerifier.verify(parsed);
+        assertEquals(VerificationReport.Result.FAILED, report.result());
+        assertEquals("merkle_inclusion", report.failure().check());
+        assertTrue(
+                report.failure().reason().contains("shorter than the 32-byte leaf prefix"),
+                "reason: " + report.failure().reason());
+    }
+
     // ----- helpers -----
 
     private static byte[] repeated(byte b) {

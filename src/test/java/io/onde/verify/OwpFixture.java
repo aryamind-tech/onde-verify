@@ -25,6 +25,7 @@ import io.onde.verify.spec.SchemaRegistry;
 import io.onde.verify.spec.VerificationResult;
 import io.onde.verify.spec.VerificationStatus;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
@@ -35,8 +36,10 @@ import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
 
 /**
  * Test fixture for {@code .owp} verification: builds a small but conforming {@link
@@ -112,6 +115,167 @@ public final class OwpFixture {
 
         byte[] signature = sign(keyPair.getPrivate(), unsigned.toByteArray());
         return unsigned.toBuilder().setProofSignature(ByteString.copyFrom(signature)).build();
+    }
+
+    /**
+     * Build a multi-segment witness proof per D43.8: anchors = [genesis, segment_root_0, ...,
+     * segment_root_{N-1}], with leaf-prefixed inclusion paths for each non-final segment and an
+     * empty path for the last segment. Uses synthetic deterministic leaves — no CasStore required.
+     *
+     * <p>{@code segmentCount}: number of segments in the proof's range (≥ 1; {@code segmentCount=1}
+     * is equivalent to {@link #buildSignedProof}). {@code leavesPerSegment}: each segment will have
+     * this many leaves, with the LAST leaf treated as the boundary event whose inclusion path is
+     * proved.
+     */
+    public static OndeWitnessProof buildMultiSegmentSignedProof(
+            KeyPair keyPair,
+            int segmentCount,
+            int leavesPerSegment,
+            String log,
+            String producerId,
+            long generatedAtHlc) {
+        if (segmentCount < 1) {
+            throw new IllegalArgumentException("segmentCount must be ≥ 1");
+        }
+        if (leavesPerSegment < 1) {
+            throw new IllegalArgumentException("leavesPerSegment must be ≥ 1");
+        }
+        byte[] genesis = new byte[32];
+        ChainProof.Builder cb = ChainProof.newBuilder().setAlgorithm("SHA256").setFullAudit(true);
+        cb.addAnchors(ByteString.copyFrom(genesis));
+
+        // Build each segment's leaves + root + path-for-last-leaf, with deterministic content.
+        byte[] lastSegmentRoot = null;
+        for (int s = 0; s < segmentCount; s++) {
+            List<byte[]> leaves = new ArrayList<>(leavesPerSegment);
+            for (int i = 0; i < leavesPerSegment; i++) {
+                // Deterministic distinct leaf hashes.
+                ByteBuffer seed = ByteBuffer.allocate(8);
+                seed.putInt(s);
+                seed.putInt(i);
+                leaves.add(sha256(seed.array()));
+            }
+            byte[] segRoot = inMemoryComputeRoot(leaves);
+            cb.addAnchors(ByteString.copyFrom(segRoot));
+
+            if (s < segmentCount - 1) {
+                // Non-final segment: emit leaf-prefixed inclusion path for the LAST leaf.
+                int boundaryIdx = leavesPerSegment - 1;
+                byte[] boundaryLeaf = leaves.get(boundaryIdx);
+                List<byte[]> siblings = inMemoryInclusionPath(leaves, boundaryIdx);
+                byte[] encoded = encodeOwpPath(boundaryLeaf, siblings, boundaryIdx);
+                cb.addMerklePaths(ByteString.copyFrom(encoded));
+            } else {
+                // Final segment: empty path (full-audit).
+                cb.addMerklePaths(ByteString.EMPTY);
+                lastSegmentRoot = segRoot;
+            }
+        }
+
+        ProducerIdentity producer = buildProducerIdentity(keyPair.getPublic());
+        ProofSubject subject =
+                ProofSubject.newBuilder()
+                        .setLog(log)
+                        .setProducerId(producerId)
+                        .setEventCount(segmentCount * leavesPerSegment)
+                        .setFromHash(ByteString.copyFrom(genesis))
+                        .setToHash(ByteString.copyFrom(lastSegmentRoot))
+                        .setFromHlc(generatedAtHlc - 1)
+                        .setToHlc(generatedAtHlc)
+                        .build();
+        VerificationResult verification =
+                VerificationResult.newBuilder()
+                        .setIntegrity(VerificationStatus.VERIFIED)
+                        .setOrdering(VerificationStatus.VERIFIED)
+                        .setAuthenticity(VerificationStatus.VERIFIED)
+                        .setCompleteness(VerificationStatus.VERIFIED)
+                        .build();
+        OndeWitnessProof unsigned =
+                OndeWitnessProof.newBuilder()
+                        .setVersion(1 << 16)
+                        .setGeneratedAtHlc(generatedAtHlc)
+                        .setSubject(subject)
+                        .setChainProof(cb.build())
+                        .setProducer(producer)
+                        .setVerification(verification)
+                        .setSchemas(SchemaRegistry.getDefaultInstance())
+                        .build();
+        byte[] signature = sign(keyPair.getPrivate(), unsigned.toByteArray());
+        return unsigned.toBuilder().setProofSignature(ByteString.copyFrom(signature)).build();
+    }
+
+    /** In-memory equivalent of {@link MerkleTree#computeRoot}. Same algorithm, no surprises. */
+    private static byte[] inMemoryComputeRoot(List<byte[]> leaves) {
+        return MerkleTree.computeRoot(leaves);
+    }
+
+    /**
+     * In-memory inclusion path: returns the sibling-only path for {@code leafIndex} in a tree built
+     * per OWP §5.2 (duplicate-last for odd levels). Mirrors {@code
+     * SegmentMerkleTree.inclusionPathForEvent} but operates on in-memory leaves so OwpFixture stays
+     * free of any CasStore dependency.
+     */
+    private static List<byte[]> inMemoryInclusionPath(List<byte[]> leaves, int leafIndex) {
+        if (leafIndex < 0 || leafIndex >= leaves.size()) {
+            throw new IllegalArgumentException("leafIndex out of range: " + leafIndex);
+        }
+        List<byte[]> path = new ArrayList<>();
+        // Build levels bottom-up, capturing siblings of the running index along the way.
+        List<byte[]> current = new ArrayList<>(leaves);
+        int idx = leafIndex;
+        while (current.size() > 1) {
+            int siblingIdx;
+            if ((idx & 1) == 1) {
+                siblingIdx = idx - 1;
+            } else if (idx + 1 < current.size()) {
+                siblingIdx = idx + 1;
+            } else {
+                siblingIdx = idx; // duplicate-last edge case
+            }
+            path.add(current.get(siblingIdx).clone());
+            // Build the next level.
+            List<byte[]> next = new ArrayList<>((current.size() + 1) / 2);
+            for (int i = 0; i < current.size(); i += 2) {
+                byte[] left = current.get(i);
+                byte[] right = (i + 1 < current.size()) ? current.get(i + 1) : current.get(i);
+                next.add(hashPair(left, right));
+            }
+            current = next;
+            idx >>>= 1;
+        }
+        return path;
+    }
+
+    private static byte[] hashPair(byte[] left, byte[] right) {
+        try {
+            MessageDigest d = MessageDigest.getInstance("SHA-256");
+            d.update(left);
+            d.update(right);
+            return d.digest();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Encode a within-segment inclusion path per OWP §5.2 + D43.8: 32-byte leaf prefix followed by
+     * 33-byte sibling steps. Mirrors {@code NativeProofGenerator.encodeOwpPath}.
+     */
+    public static byte[] encodeOwpPath(byte[] leafHash, List<byte[]> siblings, long leafIndex) {
+        if (leafHash.length != 32) {
+            throw new IllegalArgumentException("leaf must be 32 bytes");
+        }
+        ByteBuffer buf = ByteBuffer.allocate(32 + siblings.size() * 33);
+        buf.put(leafHash);
+        long idx = leafIndex;
+        for (byte[] sibling : siblings) {
+            // 0x00 = LEFT (sibling on left of running hash) when our index is ODD;
+            // 0x01 = RIGHT (sibling on right) when our index is EVEN.
+            buf.put((idx & 1L) == 1L ? (byte) 0x00 : (byte) 0x01);
+            buf.put(sibling);
+            idx >>>= 1;
+        }
+        return buf.array();
     }
 
     public static ProducerIdentity buildProducerIdentity(PublicKey publicKey) {
