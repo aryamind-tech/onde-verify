@@ -17,6 +17,7 @@ package io.onde.verify.chain;
 
 import io.onde.protocol.chain.HashComputer;
 import io.onde.protocol.event.EventHash;
+import io.onde.protocol.event.MultiPartyMode;
 import io.onde.protocol.event.OndeEvent;
 import java.util.Iterator;
 import java.util.Objects;
@@ -65,13 +66,24 @@ public final class ChainVerifier {
                                 + event.parentHash());
             }
             EventHash recomputed =
-                    HashComputer.computeHash(
-                            event.parentHash(),
-                            event.hlc(),
-                            event.schemaHash(),
-                            event.producerKeyFingerprint(),
-                            event.payload(),
-                            event.intendedAfter());
+                    event.multiPartyMode() == MultiPartyMode.NONE
+                            ? HashComputer.computeHash(
+                                    event.parentHash(),
+                                    event.hlc(),
+                                    event.schemaHash(),
+                                    event.producerKeyFingerprint(),
+                                    event.payload(),
+                                    event.intendedAfter())
+                            : HashComputer.computeHashMultiParty(
+                                    event.parentHash(),
+                                    event.hlc(),
+                                    event.schemaHash(),
+                                    event.producerKeyFingerprint(),
+                                    event.multiPartyMode(),
+                                    event.additionalSigners(),
+                                    event.thresholdRequired(),
+                                    event.payload(),
+                                    event.intendedAfter());
             if (!recomputed.equals(event.hash())) {
                 return ChainVerificationResult.failed(
                         index,
