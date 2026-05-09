@@ -30,6 +30,41 @@ In your browser, post-launch: visit <https://verify.aryamind.ma> and drop a `.ow
 > Until then, build locally with `mvn install` from this repo. The CLI jar is shaded into
 > `onde-verify-0.1.0-SNAPSHOT-cli.jar` so it runs as a single self-contained executable.
 
+## Cross-implementation compatibility
+
+Onde ships **three independent verifier implementations**, each maintained in its own
+repository, each able to consume any conformant `.owp` file:
+
+| Implementation | Repository | Use case |
+|---|---|---|
+| **Java verifier** (this repo) | `aryamind-tech/onde-verify` | CLI for ad-hoc verification; Java/JVM library for application embedding; native-image binary for non-JVM auditors. |
+| **Python verifier** | `aryamind-tech/onde-verify-python` | Reference / forensic tool. Hand-rolled CBOR + protobuf decoders force a careful reading of the spec; used to keep the spec implementable. |
+| **Rust → WebAssembly verifier** | `aryamind-tech/onde-verify-wasm` | In-browser drag-and-drop verification at `verify.aryamind.ma`; runs as a Node.js CommonJS module for CI / scripting. |
+
+All three implementations MUST produce **byte-for-byte identical PASS/FAIL outcomes** on
+identical `.owp` inputs. This is enforced via the shared fixture corpus in
+[`onde-verify-python/tests/corpus/`](https://github.com/aryamind-tech/onde-verify-python/tree/main/tests/corpus)
+(28 fixtures: 9 valid + 19 tampered) on every commit:
+
+- Java ↔ Python conformance —
+  [`onde-verify-python/.github/workflows/cross-impl-harness.yml`](https://github.com/aryamind-tech/onde-verify-python/blob/main/.github/workflows/cross-impl-harness.yml)
+- WASM ↔ corpus conformance —
+  [`onde-verify-wasm/.github/workflows/wasm-conformance.yml`](https://github.com/aryamind-tech/onde-verify-wasm/blob/main/.github/workflows/wasm-conformance.yml)
+
+**Divergence between implementations blocks releases.** Disagreement on a fixture
+indicates a spec ambiguity that two implementers resolved differently — that is treated
+as a critical bug in the canonical
+[`OWP_SPECIFICATION.md`](OWP_SPECIFICATION.md), not as a "fix one verifier" patch. The
+spec is the arbiter; implementations exist to expose its ambiguities.
+
+This is the strongest concrete manifestation of the open-verification commitment in
+the Onde architecture: independent verification means independent verifier
+implementations, all provably equivalent against a shared corpus on every commit. See
+the [Onde technical spec §7.7](https://github.com/aryamind-tech/onde/blob/main/docs/onde_technical_spec_v3.0.md)
+and decisions D-CC1 through D-CC4 in
+[`SPEC_DECISIONS.md`](https://github.com/aryamind-tech/onde/blob/main/docs/SPEC_DECISIONS.md)
+for the architectural framing.
+
 ## What this is
 
 Onde Verify checks that `.owp` files are cryptographically valid: correct signatures, intact
