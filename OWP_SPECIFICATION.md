@@ -4,7 +4,7 @@
 | ------------ | -------------------------------------------------- |
 | Document     | OWP_SPECIFICATION                                  |
 | Version      | 1.0.1                                              |
-| Status       | v1 launch — frozen for major version 1 (patch v1.0.1: §5.1 prose correction) |
+| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding for non-empty paths, per D43.8) |
 | License      | Apache 2.0                                         |
 | Repository   | `github.com/onde-io/onde-verify` (canonical proto) |
 | Mirror       | `github.com/onde-io/spec/OWP_SPECIFICATION.md`     |
@@ -396,8 +396,33 @@ hashes:
   node remains. That node is the segment's Merkle root and becomes
   an anchor in `chain_proof.anchors`.
 
-A sibling path proof (`merkle_paths` entry) is a sequence of proof
-steps. Each step is exactly 33 bytes:
+A sibling path proof (`merkle_paths` entry) has one of two shapes
+depending on whether the proof is single-segment or multi-segment
+(see D43.8 in `onde/docs/SPEC_DECISIONS.md`):
+
+**Single-segment full-audit (canonical for v0.1.0 Native Mode and
+External Mode).** The single non-genesis anchor is the segment's
+Merkle root; no sibling path is needed because the verifier trusts
+the proof signature alone:
+
+```
+merkle_paths[0] = (empty bytes — zero length)
+```
+
+This is the encoding used by every fixture in the v0.1.0 corpus
+(see §8.1 Vector A).
+
+**Multi-segment (Native Mode only, per D43.9).** Each non-empty
+`merkle_paths[i-1]` proves that a specific leaf is included in
+segment `i-1`'s tree. The wire format is:
+
+```
++----------------------+------------------------+
+| leaf hash (32 bytes) | sibling steps (33×N B) |
++----------------------+------------------------+
+```
+
+Followed by zero or more 33-byte sibling steps. Each step is:
 
 ```
 +-----------+------------------+
@@ -409,20 +434,40 @@ steps. Each step is exactly 33 bytes:
 hash) or `0x01` for RIGHT. Any other value MUST cause the verifier
 to reject the proof. The sibling field is the raw 32-byte hash.
 
-A sibling-path entry MUST be a multiple of 33 bytes. Concatenation
-order is leaf-to-root: the first 33-byte step pairs with the leaf
-to form a level-1 hash; the last step pairs with the level-(d-1)
-hash to form the root.
+A non-empty path entry MUST be at least 32 bytes (the leaf prefix);
+any bytes beyond the prefix MUST be a multiple of 33 bytes (the
+sibling steps). Concatenation order for the steps is leaf-to-root:
+the first 33-byte step pairs with the leaf to form a level-1 hash;
+the last step pairs with the level-(d-1) hash to form the root.
 
-Verification reconstructs the root:
+The leaf hash is the **boundary event** of segment `i-1` — the event
+whose append triggered rotation, equivalently the last leaf in
+segment `i-1`'s tree (`leafIndex = leafCount - 1`). For segment 0
+all leaves are regular events; for segment 1+ leaf 0 is the
+`SegmentRotation` lifecycle event and leaves 1..leafCount-1 are
+regular events. The boundary is at `leafCount-1` in both cases
+(uniform formula per D43.2 R3 boundary-event clarification).
+
+**Verification.**
 
 ```
-current = leaf_hash
-for each (pos, sibling) in path:
-    if pos == LEFT:   current = SHA-256(sibling || current)
-    else:              current = SHA-256(current || sibling)
-return current == anchor
+if path is empty:
+    SKIP reconstruction; trust signature alone (single-segment case)
+else:
+    leaf_hash = path[0:32]
+    steps     = path[32:]   # MUST be multiple of 33 bytes
+    current   = leaf_hash
+    for each (pos, sibling) in steps:
+        if pos == LEFT:   current = SHA-256(sibling || current)
+        else:             current = SHA-256(current || sibling)
+    if current != anchors[i-1]:
+        FAIL
 ```
+
+Note the comparison target: a non-empty `merkle_paths[i-1]`
+reconstructs to `anchors[i-1]`, which equals `segment_root[i-1]`
+under D43.2 R3. The path proves "leaf is in segment i-1"; the
+anchor names that segment's root.
 
 ### 5.3 Signature scope
 
@@ -591,11 +636,21 @@ name, etc.).
                        attribution=ChainProof).
 
 13. For i in 1..len(anchors):
-      - Parse merkle_paths[i-1] as a sequence of 33-byte steps.
-      - Reconstruct root using §5.2 algorithm. Compare with
-        anchors[i].
-      - On mismatch: FAIL("merkle path does not reconstruct
-                            anchor", attribution=anchors[i]).
+      - If merkle_paths[i-1] is the empty byte string: SKIP
+        reconstruction (single-segment full-audit base case per
+        SPEC_DECISIONS.md D26 / D43.5; trust signature alone).
+      - Otherwise:
+          - Validate path length: at least 32 bytes (leaf prefix);
+            remaining bytes MUST be a multiple of 33.
+            On invalid length: FAIL("malformed sibling path",
+                                     attribution=ChainProof.merkle_paths[i-1]).
+          - Parse first 32 bytes as the leaf hash; remaining bytes
+            as 33-byte sibling steps.
+          - Reconstruct via §5.2 algorithm starting from the parsed
+            leaf. Compare with anchors[i-1] (= segment_root[i-1]
+            under D43.2 R3).
+          - On mismatch: FAIL("merkle path does not reconstruct
+                                anchor", attribution=anchors[i-1]).
 
 14. Validate that subject.from_hash == anchors[0] and
     subject.to_hash == anchors[-1].
@@ -782,6 +837,19 @@ verifiers to reject the proof.
 
 ## Appendix C. Change log
 
+- **1.0.2** (2026-05-09) — §5.2: documented the multi-segment
+  leaf-prefix encoding for non-empty `merkle_paths` entries. Per
+  D43.8 (in `onde/docs/SPEC_DECISIONS.md`), a non-empty path entry
+  is `[32-byte leaf hash][33-byte sibling step]*` where the leaf is
+  the boundary event of segment `i-1`. Empty path entries remain the
+  canonical encoding for the single-segment full-audit base case
+  (Vector A unchanged). The verifier reconstructs from the parsed
+  leaf and compares against `anchors[i-1]` (= `segment_root[i-1]`).
+  v1.0.1 fixtures (single-segment) verify byte-identical under
+  v1.0.2 verifiers — D43.5 compatibility commitment preserved.
+  Native Mode (Onde Store) emits multi-segment proofs when the
+  proof range crosses rotation boundaries; External Mode (Onde
+  Witness) is single-segment only in v0.1.0 per D43.9.
 - **1.0.1** (2026-05-08) — §5.1: corrected preimage algorithm to match
   Onde technical specification v3.0 §3.3 / `HashComputer.preimage()`.
   The v1.0.0 §5.1 algorithm had stale field order (`payload` before
