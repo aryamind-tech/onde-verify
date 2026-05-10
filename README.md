@@ -119,6 +119,40 @@ Common flags:
 
 **Exit codes:** `0` VERIFIED, `1` verification failed, `2` usage error, `3` file error.
 
+## Evidence summaries
+
+The default verifier output is engineered for developers — a structured PASS/FAIL with
+per-check attribution. For non-developer audiences (forensic accountants, attorneys,
+auditors, claim investigators), `onde-verify` can additionally render an
+**evidence summary**: the same verification data laid out as a forensic-grade
+document (header with file SHA-256, chain of custody, per-axis cryptographic checks,
+event manifest, trust-model statement, verifier metadata).
+
+```bash
+# HTML to stdout (or a file via --summary-out)
+java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar \
+  --summary html --summary-out claim_evidence.html claim.owp
+
+# PDF (requires --summary-out; binary stdout is silent-corruption-prone)
+java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar \
+  --summary pdf --summary-out claim_evidence.pdf claim.owp
+
+# Both: writes claim_evidence.html and claim_evidence.pdf
+java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar \
+  --summary both --summary-out claim_evidence claim.owp
+```
+
+The default behaviour (`--summary` omitted, or `--summary none`) is unchanged from
+pre-09.17 callers — the summary is emitted alongside, not in place of, the regular
+text/JSON output. PDF rendering uses OpenHTMLToPDF with a PDFBox backend; pure Java,
+no native dependencies. The same HTML is rendered inline by the
+[`verify.aryamind.ma`](https://verify.aryamind.ma) browser verifier so the in-browser
+"Save as PDF" output is layout-consistent with `--summary pdf`.
+
+For multi-file evidence packages (case reference + custodian + chain-of-custody
+manifest + custodian signing), see the proprietary `onde evidence-package` command in
+[onde-cli](https://github.com/aryamind-tech/onde-cli).
+
 ## Migration verification
 
 The `io.onde.verify.comparison` package compares two `.owp` streams to verify equivalence —
