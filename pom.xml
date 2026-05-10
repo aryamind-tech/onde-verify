@@ -140,6 +140,16 @@
             <version>${bouncycastle.version}</version>
         </dependency>
 
+        <!-- bcpkix supplies the org.bouncycastle.tsp.* and CMS APIs needed
+             for RFC 3161 trusted-timestamp token parsing and TSA-signature
+             verification (D50.4, prompt 09.14). Same Bouncy Castle release
+             train as bcprov; pulled into the verifier shaded uber-jar. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcpkix-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
+
         <!-- picocli powers the standalone `onde-verify` CLI entry point.
              Single jar, zero transitive dependencies — keeps the verifier's
              native-image footprint small. -->

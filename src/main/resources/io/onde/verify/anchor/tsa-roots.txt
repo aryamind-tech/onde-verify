@@ -1,0 +1,8 @@
+# TSA root bundle manifest (D50.5, prompt 09.14).
+#
+# Each non-comment line names a PEM file in this directory that contains a
+# trusted RFC 3161 timestamping authority root (or signing) certificate.
+# The bundle ships empty in v0.1.0 — operators bring their own TSA roots
+# via TsaTrustStore.addPem(...) for now. Future Onde releases may add
+# well-known TSA roots (DigiCert, Sectigo, GlobalSign, FreeTSA) here once
+# we negotiate a redistribution stance with each issuer.
