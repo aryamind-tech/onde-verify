@@ -88,6 +88,11 @@
         <picocli.version>4.7.6</picocli.version>
         <junit.version>5.11.3</junit.version>
 
+        <!-- D53.8: OpenHTMLToPDF (PDFBox-backed) renders evidence summaries
+             from the same HTML source the browser shows. Pure Java with no
+             native deps so the verifier stays embeddable in any JVM tool. -->
+        <openhtmltopdf.version>1.0.10</openhtmltopdf.version>
+
         <!-- Plugin versions. -->
         <maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
         <maven-surefire-plugin.version>3.5.2</maven-surefire-plugin.version>
@@ -157,6 +162,21 @@
             <groupId>info.picocli</groupId>
             <artifactId>picocli</artifactId>
             <version>${picocli.version}</version>
+        </dependency>
+
+        <!-- D53.8 / 09.17 Phase 2: OpenHTMLToPDF + PDFBox backend renders
+             the same HTML the browser shows into a PDF. Pure-Java, no
+             native deps; keeps the verifier embeddable. The PDFBox
+             transitive (org.apache.pdfbox:pdfbox) is also reused by the
+             test suite to validate PDF structure plus extract text
+             content. Optional at the dependency-tree level: verifiers
+             that don't produce PDFs can shade them out, but the default
+             cli jar includes them so the `summary pdf` mode works
+             without a separate build flavour. -->
+        <dependency>
+            <groupId>com.openhtmltopdf</groupId>
+            <artifactId>openhtmltopdf-pdfbox</artifactId>
+            <version>${openhtmltopdf.version}</version>
         </dependency>
 
         <dependency>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta charset="utf-8"/>
+<title>Cryptographic Evidence Summary</title>
+<style>
+html, body { margin: 0; padding: 0; background: #ffffff; color: #1a1a1a; }
+body { font-family: 'Georgia', 'Times New Roman', serif; font-size: 11pt; line-height: 1.45; }
+main.evidence-summary { max-width: 720px; margin: 0 auto; padding: 24pt; }
+h1 { font-size: 18pt; margin: 0 0 4pt 0; font-weight: normal; }
+h2 { font-size: 13pt; margin: 18pt 0 6pt 0; font-weight: bold; border-bottom: 1px solid #1a1a1a; padding-bottom: 2pt; }
+section.custody, section.checks, section.manifest, section.trust-model { page-break-before: auto; }
+section + section { margin-top: 18pt; }
+.verdict { padding: 8pt 12pt; border: 2px solid #1a1a1a; margin: 8pt 0; font-size: 12pt; }
+.verdict.verified { border-color: #1e7c34; color: #1e7c34; }
+.verdict.failed { border-color: #c5221f; color: #c5221f; }
+.verdict-label { font-weight: bold; letter-spacing: 0.05em; }
+.verdict-detail { display: block; margin-top: 4pt; font-size: 10pt; color: #1a1a1a; }
+table { width: 100%; border-collapse: collapse; margin-top: 4pt; }
+th, td { padding: 4pt 6pt; text-align: left; vertical-align: top; border-bottom: 1px solid #d0d0d0; font-size: 10pt; }
+th { font-weight: normal; color: #555555; width: 35%; }
+.hash, code, .mono { font-family: 'Courier New', 'Liberation Mono', monospace; font-size: 10pt; word-break: break-all; }
+.status-pass { color: #1e7c34; font-weight: bold; }
+.status-fail { color: #c5221f; font-weight: bold; }
+.status-skip { color: #555555; }
+.attribution { margin-top: 6pt; padding: 6pt 8pt; border-left: 3px solid #c5221f; font-size: 10pt; }
+p.trust { font-size: 10pt; }
+footer.spec-footer { margin-top: 24pt; padding-top: 8pt; border-top: 1px solid #1a1a1a; font-size: 9pt; color: #555555; }
+footer.spec-footer table th { color: #555555; }
+</style>
+</head>
+<body>
+<main class="evidence-summary">
+<header class="summary-header">
+<h1>Cryptographic Evidence Summary</h1>
+<div class="verdict verified">
+<span class="verdict-label">[+] VERIFIED</span>
+<span class="verdict-detail">All cryptographic checks passed.</span>
+</div>
+<table>
+<tbody>
+<tr><th>File analyzed</th><td>evidence.owp</td></tr>
+<tr><th>File SHA-256</th><td><span class="hash">________ ________ ________ ________ ________ ________ ________ ________</span></td></tr>
+<tr><th>Generated (UTC)</th><td>TIMESTAMP</td></tr>
+<tr><th>Verifier identity</th><td>onde-verify 0.1.0</td></tr>
+</tbody>
+</table>
+</header>
+<section class="custody">
+<h2>Chain of Custody</h2>
+<table>
+<tbody>
+<tr><th>Producer identifier</th><td>test/producer</td></tr>
+<tr><th>Log identifier</th><td>test</td></tr>
+<tr><th>Producer key fingerprint</th><td><span class="hash">________ ________ ________ ________ ________ ________ ________ ________</span><br/><span class="mono">(________)</span></td></tr>
+<tr><th>Events covered</th><td>1</td></tr>
+<tr><th>HLC range</th><td>4 -&gt; 5<br/>1970-01-01T00:00:00.004Z -&gt; 1970-01-01T00:00:00.005Z</td></tr>
+</tbody>
+</table>
+</section>
+<section class="checks">
+<h2>Cryptographic Verification</h2>
+<table>
+<thead>
+<tr><th>Check</th><th>Status</th></tr>
+</thead>
+<tbody>
+<tr><td>schema references</td><td class="status-pass">[+] PASS</td></tr>
+<tr><td>chain integrity</td><td class="status-pass">[+] PASS</td></tr>
+<tr><td>merkle inclusion</td><td class="status-pass">[+] PASS</td></tr>
+<tr><td>signature</td><td class="status-pass">[+] PASS</td></tr>
+</tbody>
+</table>
+</section>
+<section class="manifest">
+<h2>Event Manifest</h2>
+<table>
+<thead>
+<tr><th>#</th><th>Anchor (SHA-256)</th><th>Inclusion path</th></tr>
+</thead>
+<tbody>
+<tr><td>0</td><td class="hash">________ ________ ________ ________ ________ ________ ________ ________</td><td>(genesis anchor)</td></tr>
+<tr><td>1</td><td class="hash">________ ________ ________ ________ ________ ________ ________ ________</td><td>full-audit (no inclusion proof required)</td></tr>
+</tbody>
+</table>
+</section>
+<section class="trust-model">
+<h2>Verification Trust Model</h2>
+<p class="trust">This evidence summary verifies that the records in the analyzed file have not been altered since they were originally signed by the producer. Verification uses cryptographic chain integrity and ECDSA P-256 signature validation against the producer&#39;s public key. The Onde verifier is open source (Apache 2.0); this summary can be reproduced by anyone with access to the source .owp file using the onde-verify CLI or the verify.aryamind.ma browser verifier.</p>
+<p class="trust">Source: <span class="mono">https://github.com/aryamind-tech/onde-verify</span><br/>Browser verifier: <span class="mono">https://verify.aryamind.ma</span></p>
+</section>
+<footer class="spec-footer">
+<table>
+<tbody>
+<tr><th>Verifier version</th><td>onde-verify 0.1.0</td></tr>
+<tr><th>Cryptographic suite</th><td>ECDSA-P256-SHA256</td></tr>
+<tr><th>OWP specification</th><td>OWP_SPEC v1.1.2</td></tr>
+<tr><th>Onde technical specification</th><td>onde technical spec v3.1.1</td></tr>
+</tbody>
+</table>
+</footer>
+</main>
+</body>
+</html>
