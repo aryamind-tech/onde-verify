@@ -3,8 +3,8 @@
 | Field        | Value                                              |
 | ------------ | -------------------------------------------------- |
 | Document     | OWP_SPECIFICATION                                  |
-| Version      | 1.1.0                                              |
-| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding; v1.1.0 §3 event semantics extended with multi-party signing per D49) |
+| Version      | 1.1.1                                              |
+| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding; v1.1.0 §3 event semantics extended with multi-party signing per D49; v1.1.1 §7 verification procedure extended with anchor verification step per D50) |
 | License      | Apache 2.0                                         |
 | Repository   | `github.com/onde-io/onde-verify` (canonical proto) |
 | Mirror       | `github.com/onde-io/spec/OWP_SPECIFICATION.md`     |
@@ -726,7 +726,40 @@ name, etc.).
     On mismatch: FAIL("signature verification failed",
                        attribution=OndeWitnessProof.proof_signature).
 
-17. PASS.
+17. (D50, v1.1.1) For each event in the chain whose schema_hash equals
+    LifecycleSchemaHashes.EXTERNAL_TIME_ANCHOR, perform anchor
+    verification:
+      - Decode payload as ExternalTimeAnchor proto. On parse error:
+        annotate the event with attribution
+        external_time_anchor_invalid (code
+        EXTERNAL_TIME_ANCHOR_MALFORMED). Continue with the rest.
+      - Parse rfc3161_token as a DER-encoded RFC 3161 TimeStampToken
+        (CMS SignedData per RFC 3161 §2.4.2). On parse error:
+        EXTERNAL_TIME_ANCHOR_MALFORMED.
+      - Compare the token's messageImprint.hashedMessage to
+        anchored_chain_hash byte-for-byte. On mismatch:
+        EXTERNAL_TIME_ANCHOR_HASH_MISMATCH.
+      - Locate the TSA signing cert (token-embedded preferred, trust
+        store fallback). If none matches a trusted root:
+        EXTERNAL_TIME_ANCHOR_UNKNOWN_TSA.
+      - Validate the cert's notBefore/notAfter against the token's
+        genTime. On out-of-window: EXTERNAL_TIME_ANCHOR_CERT_EXPIRED.
+      - Verify the token's CMS signature against the located cert.
+        On failure: EXTERNAL_TIME_ANCHOR_INVALID_SIGNATURE.
+      - Optionally cross-check genTime against [hlc(parent),
+        hlc(next)] under a configurable skew window (default ±5
+        minutes). On out-of-window:
+        EXTERNAL_TIME_ANCHOR_HLC_INCONSISTENT.
+
+    Anchor failures are EVENT-LEVEL — they annotate the failing
+    anchor event with the AttributionCode but do NOT change the
+    chain-level PASS/FAIL outcome computed by steps 1..16. The chain
+    itself remains PASS for chains whose only failures are anchor
+    events; the anchor verdicts are surfaced via the per-event
+    extension axis (§7.4 of onde technical spec v3.0). One bad anchor
+    invalidates only itself; other anchors are verified independently.
+
+18. PASS.
 ```
 
 The algorithm is deterministic: identical `B` and `T` always yield
