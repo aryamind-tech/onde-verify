@@ -3,8 +3,8 @@
 | Field        | Value                                              |
 | ------------ | -------------------------------------------------- |
 | Document     | OWP_SPECIFICATION                                  |
-| Version      | 1.0.1                                              |
-| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding for non-empty paths, per D43.8) |
+| Version      | 1.1.0                                              |
+| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding; v1.1.0 §3 event semantics extended with multi-party signing per D49) |
 | License      | Apache 2.0                                         |
 | Repository   | `github.com/onde-io/onde-verify` (canonical proto) |
 | Mirror       | `github.com/onde-io/spec/OWP_SPECIFICATION.md`     |
@@ -165,6 +165,46 @@ A mismatch terminates verification with `FAILED` and attribution
 tamper detection prior to invoking the Protobuf decoder, and is
 deliberately distinct from the cryptographic signature verification
 in §5.3.
+
+### 3.5 Multi-party event semantics (D49, v1.1.0)
+
+Events covered by an `.owp` proof MAY be multi-party signed (D49.1,
+D49.2). The `.owp` file format itself is unchanged at the wire level
+by D49 — `.owp` carries Merkle anchors over event hashes, not the
+events' own signature lists. Multi-party signatures live with the
+events themselves (per §3.4 of the technical spec) and are bound into
+each event's hash via the canonical preimage extension at byte 104
+(immediately after `producer_key_fingerprint`):
+
+- For events with `multi_party_indicator = 0x00` (single-party,
+  v3.0.7 default), the preimage is byte-identical to the v3.0.7 §3.3
+  layout — D43.5 byte-identity preserved end-to-end.
+- For events with `multi_party_indicator = 0x01` (REQUIRED_ALL), the
+  preimage gains a 1-byte indicator, a 4-byte additional-signers
+  count, and N×32 bytes of additional signer fingerprints.
+- For events with `multi_party_indicator = 0x02` (THRESHOLD), the
+  preimage gains the same plus a 4-byte `threshold_required` value.
+
+The Merkle root computed over the multi-party event's hash is
+identical in shape to a single-party event's hash; the OWP Merkle
+proof construction (§5.2) and the sibling-path encoding (D43.8) are
+unchanged.
+
+A v1.1.0-aware verifier that needs to validate the per-event
+signatures (the depth-3 "full content" verification in §4.3) MUST
+walk the events themselves (typically supplied out-of-band in the
+Onde Store native mode, or reconstructed from the source log in
+Witness mode) and apply the per-mode signature semantics in §3.4 of
+the technical spec — see also `MultiPartySignatureVerifier` in
+`onde-verify`. The OWP `.owp` file's chain-only verification levels
+(§4.3 levels 1 and 2) are unaffected.
+
+A v1.0.x verifier reading a v1.1.0-produced `.owp` file sees no wire
+difference: every Merkle anchor verifies identically because the
+event hashes already incorporate the multi-party block. Such a
+verifier cannot perform the per-event signature check at depth 3 for
+multi-party events without an upgrade, but the chain-integrity verdict
+is unaffected.
 
 ## 4. Protobuf payload schema
 
@@ -503,6 +543,27 @@ proof (anchors and paths), the producer identity, the producer's
 self-attested verification result, the schema registry, and any
 contract proof — but not itself.
 
+#### Single-party vs multi-party scope (D49 / v1.1.0)
+
+`OndeWitnessProof.proof_signature` is the WITNESS's signature over
+the proof envelope. It is a single ECDSA P-256 signature regardless
+of whether the underlying events covered by the proof are
+single-party or multi-party signed. Multi-party signatures live with
+the events themselves (per §3.5 and §3.4 of the technical spec); the
+OWP envelope signature is orthogonal to those event-level
+signatures. Verifiers MUST NOT confuse the two scopes:
+
+- The OWP `proof_signature` (this section) authenticates the
+  WITNESS's claim about the chain — that the Merkle anchors and
+  paths it published correspond to a real chain it observed.
+- A multi-party event's per-event signatures (§3.5 and the technical
+  spec §3.4) authenticate the EVENT — that the signers jointly
+  authorised the action the event records.
+
+Both are required for full-trust verification of a multi-party
+event-bearing proof, but they're verified independently and against
+different keys (the witness's vs. each event signer's).
+
 ## 6. Versioning
 
 The format follows semantic versioning. The version is encoded both
@@ -837,6 +898,20 @@ verifiers to reject the proof.
 
 ## Appendix C. Change log
 
+- **1.1.0** (2026-05-09) — §3.5 added: multi-party event semantics
+  (D49). The `.owp` file format is unchanged at the wire level — the
+  multi-party signature list lives with each event, and the OWP
+  Merkle anchors cover those event hashes which now incorporate the
+  multi-party block per the extended §3.3 preimage. §5.3 updated
+  with a new "Single-party vs multi-party scope" subsection
+  clarifying the relationship between the OWP envelope's
+  `proof_signature` and the per-event multi-party signatures: they
+  are orthogonal scopes verified against different keys (witness vs.
+  event signers). Minor increment per §6.1: additive semantic
+  extension to event interpretation; existing v1.0.x fixtures verify
+  byte-identical under v1.1.0 verifiers (D43.5 byte-identity
+  preserved end-to-end). Closes the OWP_SPEC commitment of prompt
+  09.13 Phase 7.
 - **1.0.2** (2026-05-09) — §5.2: documented the multi-segment
   leaf-prefix encoding for non-empty `merkle_paths` entries. Per
   D43.8 (in `onde/docs/SPEC_DECISIONS.md`), a non-empty path entry

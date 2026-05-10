@@ -32,7 +32,6 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
@@ -94,8 +93,7 @@ class MultiPartySignatureVerifierTest {
         OndeEvent ev =
                 new OndeEvent(
                         h, EventHash.GENESIS, 1L, schema, s.fingerprint, payload, sig, List.of());
-        MultiPartyVerificationResult r =
-                MultiPartySignatureVerifier.verify(ev, registry(s));
+        MultiPartyVerificationResult r = MultiPartySignatureVerifier.verify(ev, registry(s));
         assertTrue(r.verified(), "single-party signature must verify");
     }
 
@@ -266,9 +264,9 @@ class MultiPartySignatureVerifierTest {
     }
 
     /**
-     * THRESHOLD with one fewer than required signatures present should be rejected at the
-     * OndeEvent constructor level (signatures.size() < threshold). Confirms the canonical
-     * constructor invariant covers this case so the verifier never sees an under-quorum event.
+     * THRESHOLD with one fewer than required signatures present should be rejected at the OndeEvent
+     * constructor level (signatures.size() < threshold). Confirms the canonical constructor
+     * invariant covers this case so the verifier never sees an under-quorum event.
      */
     @Test
     void thresholdMinusOneRejectedAtConstruction() {

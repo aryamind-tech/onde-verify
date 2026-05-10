@@ -35,20 +35,20 @@ import java.util.function.Function;
  *   <li>{@link MultiPartyMode#NONE}: validate the single {@link OndeEvent#producerSignature()}
  *       against {@link OndeEvent#producerKeyFingerprint()} (existing v3.0.7 behavior).
  *   <li>{@link MultiPartyMode#REQUIRED_ALL}: validate ALL signatures in {@link
- *       OndeEvent#signatures()} — index 0 against {@link OndeEvent#producerKeyFingerprint()},
- *       index {@code i+1} against {@link OndeEvent#additionalSigners()}{@code .get(i)}.
+ *       OndeEvent#signatures()} — index 0 against {@link OndeEvent#producerKeyFingerprint()}, index
+ *       {@code i+1} against {@link OndeEvent#additionalSigners()}{@code .get(i)}.
  *   <li>{@link MultiPartyMode#THRESHOLD}: validate that at least {@link
- *       OndeEvent#thresholdRequired()} signatures are present, each from a distinct fingerprint
- *       in {@code [primary] ∪ additionalSigners}, each valid against its claimed fingerprint.
- *       Signatures are matched to signers in canonical order: signatures.get(i) corresponds to
- *       the i-th signer in {@code [primary] ∪ additionalSigners} that DID sign — the verifier
- *       attempts each candidate signer in order; if a signature does not validate against its
- *       presumed signer, verification fails.
+ *       OndeEvent#thresholdRequired()} signatures are present, each from a distinct fingerprint in
+ *       {@code [primary] ∪ additionalSigners}, each valid against its claimed fingerprint.
+ *       Signatures are matched to signers in canonical order: signatures.get(i) corresponds to the
+ *       i-th signer in {@code [primary] ∪ additionalSigners} that DID sign — the verifier attempts
+ *       each candidate signer in order; if a signature does not validate against its presumed
+ *       signer, verification fails.
  * </ul>
  *
- * <p>Any signature failure returns a {@link MultiPartyVerificationResult.Failed} with the index
- * of the first failing signature and the fingerprint it was attempted against. Per D49.5 there is
- * no partial-validity verdict — a chain that contains any non-verifying signature is invalid.
+ * <p>Any signature failure returns a {@link MultiPartyVerificationResult.Failed} with the index of
+ * the first failing signature and the fingerprint it was attempted against. Per D49.5 there is no
+ * partial-validity verdict — a chain that contains any non-verifying signature is invalid.
  */
 public final class MultiPartySignatureVerifier {
 
@@ -107,9 +107,7 @@ public final class MultiPartySignatureVerifier {
     }
 
     private static MultiPartyVerificationResult verifyRequiredAll(
-            OndeEvent event,
-            byte[] preimage,
-            Function<byte[], PublicKey> publicKeyByFingerprint) {
+            OndeEvent event, byte[] preimage, Function<byte[], PublicKey> publicKeyByFingerprint) {
         List<byte[]> sigs = event.signatures();
         List<byte[]> additional = event.additionalSigners();
         int expectedSigs = 1 + additional.size();
@@ -146,20 +144,14 @@ public final class MultiPartySignatureVerifier {
     }
 
     private static MultiPartyVerificationResult verifyThreshold(
-            OndeEvent event,
-            byte[] preimage,
-            Function<byte[], PublicKey> publicKeyByFingerprint) {
+            OndeEvent event, byte[] preimage, Function<byte[], PublicKey> publicKeyByFingerprint) {
         List<byte[]> sigs = event.signatures();
         int required = event.thresholdRequired();
         if (sigs.size() < required) {
             return MultiPartyVerificationResult.failed(
                     -1,
                     null,
-                    "THRESHOLD has "
-                            + sigs.size()
-                            + " signature(s) but "
-                            + required
-                            + " required");
+                    "THRESHOLD has " + sigs.size() + " signature(s) but " + required + " required");
         }
         // Build the ordered candidate signer list: primary first, then each additionalSigner.
         List<byte[]> additional = event.additionalSigners();
@@ -207,10 +199,7 @@ public final class MultiPartySignatureVerifier {
             return MultiPartyVerificationResult.failed(
                     -1,
                     null,
-                    "THRESHOLD valid signatures "
-                            + validCount
-                            + " < required "
-                            + required);
+                    "THRESHOLD valid signatures " + validCount + " < required " + required);
         }
         return MultiPartyVerificationResult.verified(validCount);
     }
