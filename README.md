@@ -32,36 +32,40 @@ In your browser, post-launch: visit <https://verify.aryamind.ma> and drop a `.ow
 
 ## Cross-implementation compatibility
 
-Onde ships **three independent verifier implementations**, each maintained in its own
-repository, each able to consume any conformant `.owp` file:
+Onde ships **three independent verifier implementations** of the same OWP specification,
+each serving a different operational role:
 
-| Implementation | Repository | Use case |
+| Implementation | Role | Use case |
 |---|---|---|
-| **Java verifier** (this repo) | `aryamind-tech/onde-verify` | CLI for ad-hoc verification; Java/JVM library for application embedding; native-image binary for non-JVM auditors. |
-| **Python verifier** | `aryamind-tech/onde-verify-python` | Reference / forensic tool. Hand-rolled CBOR + protobuf decoders force a careful reading of the spec; used to keep the spec implementable. |
-| **Rust → WebAssembly verifier** | `aryamind-tech/onde-verify-wasm` | In-browser drag-and-drop verification at `verify.aryamind.ma`; runs as a Node.js CommonJS module for CI / scripting. |
+| **`onde-verify`** (Java, this repo) | **Authoritative** for customer scenarios | Full spec including multi-party event signing and full RFC 3161 external time anchor verification (TSA signature + certificate chain validation). Use this verifier for all forensic, audit, regulatory, litigation, and insurance workflows. |
+| **`onde-verify-python`** | **Reference** implementation | Equivalent feature set to the Java CLI; serves as the cross-impl conformance enforcer and the porting reference for additional languages. Hand-rolled CBOR + protobuf decoders force a careful reading of the spec. |
+| **`onde-verify-wasm`** | **Public demonstration** (browser-deliverable) | Single-segment + multi-segment chain verification with full PASS/FAIL verdicts; multi-party + anchor codec parsing for fixture conformance. Hosted at `verify.aryamind.ma` for public demonstrations. **Not intended for evidence-grade verification** — full RFC 3161 verification is provided by the Java CLI and Python verifier (per spec §7.3). |
 
-All three implementations MUST produce **byte-for-byte identical PASS/FAIL outcomes** on
-identical `.owp` inputs. This is enforced via the shared fixture corpus in
+All three implementations MUST produce **byte-identical PASS/FAIL outcomes** on
+identical `.owp` inputs across the shared fixture corpus in
 [`onde-verify-python/tests/corpus/`](https://github.com/aryamind-tech/onde-verify-python/tree/main/tests/corpus)
-(28 fixtures: 9 valid + 19 tampered) on every commit:
+(28 fixtures: 9 valid + 19 tampered). Cross-implementation divergence is treated as a
+release-blocking spec ambiguity and investigated against the
+[`OWP_SPECIFICATION.md`](OWP_SPECIFICATION.md) authoritative algorithm — not as a "fix
+one verifier" patch.
+
+Cross-impl conformance is enforced via CI on every push:
 
 - Java ↔ Python conformance —
   [`onde-verify-python/.github/workflows/cross-impl-harness.yml`](https://github.com/aryamind-tech/onde-verify-python/blob/main/.github/workflows/cross-impl-harness.yml)
 - WASM ↔ corpus conformance —
   [`onde-verify-wasm/.github/workflows/wasm-conformance.yml`](https://github.com/aryamind-tech/onde-verify-wasm/blob/main/.github/workflows/wasm-conformance.yml)
 
-**Divergence between implementations blocks releases.** Disagreement on a fixture
-indicates a spec ambiguity that two implementers resolved differently — that is treated
-as a critical bug in the canonical
-[`OWP_SPECIFICATION.md`](OWP_SPECIFICATION.md), not as a "fix one verifier" patch. The
-spec is the arbiter; implementations exist to expose its ambiguities.
+Both must pass for three-way agreement to hold.
 
-This is the strongest concrete manifestation of the open-verification commitment in
-the Onde architecture: independent verification means independent verifier
-implementations, all provably equivalent against a shared corpus on every commit. See
-the [Onde technical spec §7.7](https://github.com/aryamind-tech/onde/blob/main/docs/onde_technical_spec_v3.0.md)
-and decisions D-CC1 through D-CC4 in
+**Customers seeking to verify their own `.owp` files independently** should use the Java
+CLI (`onde-verify path/to/file.owp`) or the Python reference
+(`python -m onde_verify path/to/file.owp`). Customers building public-facing
+demonstration UIs MAY embed the WASM verifier directly via `verify.aryamind.ma` or by
+self-hosting `onde-verify-wasm`.
+
+See [Onde technical spec §7.3](https://github.com/aryamind-tech/onde/blob/main/docs/onde_technical_spec_v3.0.md)
+(verifier roles) and decisions D-CC1 through D-CC4 in
 [`SPEC_DECISIONS.md`](https://github.com/aryamind-tech/onde/blob/main/docs/SPEC_DECISIONS.md)
 for the architectural framing.
 
