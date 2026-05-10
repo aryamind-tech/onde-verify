@@ -3,8 +3,8 @@
 | Field        | Value                                              |
 | ------------ | -------------------------------------------------- |
 | Document     | OWP_SPECIFICATION                                  |
-| Version      | 1.1.1                                              |
-| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding; v1.1.0 §3 event semantics extended with multi-party signing per D49; v1.1.1 §7 verification procedure extended with anchor verification step per D50) |
+| Version      | 1.1.2                                              |
+| Status       | v1 launch — frozen for major version 1 (patches: v1.0.1 §5.1 prose correction; v1.0.2 §5.2 multi-segment leaf-prefix encoding; v1.1.0 §3 event semantics extended with multi-party signing per D49; v1.1.1 §7 verification procedure extended with anchor verification step per D50; v1.1.2 §7 verification procedure prose extended with the evidence-summary presentation as a legitimate verifier output mode per D53 — no algorithmic change) |
 | License      | Apache 2.0                                         |
 | Repository   | `github.com/onde-io/onde-verify` (canonical proto) |
 | Mirror       | `github.com/onde-io/spec/OWP_SPECIFICATION.md`     |
@@ -768,6 +768,23 @@ encountered, with attribution; verifiers MAY continue and report
 multiple failures for diagnostic purposes, but MUST NOT report
 `PASS` if any check fails.
 
+**Output presentation modes (v1.1.2 / D53).** The deterministic
+PASS / FAIL verdict above is the verifier's normative output. Verifiers
+MAY ALSO render the same verification data as an **evidence summary**
+intended for non-developer audiences (forensic accountants, attorneys,
+auditors, claim investigators). The evidence summary is a presentation-
+layer projection of the same fields the verifier already computes
+during steps 1–18 — file SHA-256, header verdict, producer key
+fingerprint, HLC range, per-axis check results, anchor manifest — and
+SHOULD render in HTML and PDF formats. The reference implementations
+expose this via the `--summary html|pdf|both` flag on the standalone
+`onde-verify` CLI and via the inline panel on the
+`verify.aryamind.ma` browser verifier; details are in §7.4 and §7.9 of
+the Onde technical specification (v3.1.1+). The evidence-summary mode
+does NOT alter the algorithm above; it is an additional surface for
+the verifier's existing output. A conforming verifier MAY omit
+evidence-summary rendering entirely without affecting conformance.
+
 ## 8. Test vectors
 
 Two reference test vectors accompany this specification. They are
@@ -931,6 +948,24 @@ verifiers to reject the proof.
 
 ## Appendix C. Change log
 
+- **1.1.2** (2026-05-09) — §7 verification procedure: added an
+  "Output presentation modes" paragraph describing the evidence-
+  summary projection (D53) as a legitimate verifier output mode
+  alongside the deterministic PASS / FAIL verdict. The
+  algorithm itself is unchanged; the new prose is purely a
+  forward reference to §7.4 / §7.9 of the Onde technical
+  specification (v3.1.1+) where the layered presentation
+  architecture is described. No `.owp` wire-format change, no
+  verification-semantics change. Cross-implementation
+  conformance harness (D-CC) is unaffected. Closes the OWP_SPEC
+  commitment of prompt 09.17 Phase 6.
+- **1.1.1** (2026-05-09) — §7 verification procedure: added step
+  17 (D50) for `ExternalTimeAnchor` event verification (RFC 3161
+  TimeStampToken parse + messageImprint match + TSA cert chain
+  validation). Anchor failures are EVENT-LEVEL — they annotate
+  the failing anchor event but do not change the chain-level
+  PASS / FAIL outcome computed by steps 1..16. No wire-format
+  change. Closes the OWP_SPEC commitment of prompt 09.14.
 - **1.1.0** (2026-05-09) — §3.5 added: multi-party event semantics
   (D49). The `.owp` file format is unchanged at the wire level — the
   multi-party signature list lives with each event, and the OWP
