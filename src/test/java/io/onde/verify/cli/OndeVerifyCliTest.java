@@ -133,6 +133,78 @@ class OndeVerifyCliTest {
     }
 
     @Test
+    void summaryHtmlWritesEvidenceHtmlToOutput() throws Exception {
+        Path owp = tempDir.resolve("summary.owp");
+        writeFixture(owp);
+        Path htmlOut = tempDir.resolve("summary.html");
+
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit =
+                cmd.execute(
+                        "--summary", "html", "--summary-out", htmlOut.toString(), owp.toString());
+
+        assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+        assertTrue(Files.exists(htmlOut));
+        String html = Files.readString(htmlOut);
+        assertTrue(html.contains("Cryptographic Evidence Summary"), html);
+        assertTrue(html.contains("VERIFIED"), html);
+    }
+
+    @Test
+    void summaryPdfWritesValidPdfToOutput() throws Exception {
+        Path owp = tempDir.resolve("summary-pdf.owp");
+        writeFixture(owp);
+        Path pdfOut = tempDir.resolve("summary.pdf");
+
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit =
+                cmd.execute("--summary", "pdf", "--summary-out", pdfOut.toString(), owp.toString());
+
+        assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+        assertTrue(Files.exists(pdfOut));
+        byte[] pdf = Files.readAllBytes(pdfOut);
+        assertTrue(pdf.length > 1024, "PDF should be > 1KB");
+        assertTrue(new String(pdf, 0, 8).startsWith("%PDF-1."), "PDF magic missing");
+    }
+
+    @Test
+    void summaryBothEmitsHtmlAndPdf() throws Exception {
+        Path owp = tempDir.resolve("both.owp");
+        writeFixture(owp);
+        Path prefix = tempDir.resolve("evidence");
+
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        cmd.setOut(new PrintWriter(new StringWriter()));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit =
+                cmd.execute(
+                        "--summary", "both", "--summary-out", prefix.toString(), owp.toString());
+
+        assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+        assertTrue(Files.exists(tempDir.resolve("evidence.html")));
+        assertTrue(Files.exists(tempDir.resolve("evidence.pdf")));
+    }
+
+    @Test
+    void summaryNoneIsDefaultAndPreservesPlainOutput() throws Exception {
+        // Same assertion surface as verifiedFileExitsZeroAndPrintsResult — the --summary opt-in
+        // must not perturb default behaviour when omitted.
+        Path owp = tempDir.resolve("default.owp");
+        writeFixture(owp);
+        CommandLine cmd = new CommandLine(new OndeVerifyCli());
+        StringWriter sw = new StringWriter();
+        cmd.setOut(new PrintWriter(sw));
+        cmd.setErr(new PrintWriter(new StringWriter()));
+        int exit = cmd.execute(owp.toString());
+        assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+        assertTrue(sw.toString().contains("Result: VERIFIED"));
+    }
+
+    @Test
     void unknownArgExitsTwoFromPicocli() {
         CommandLine cmd = new CommandLine(new OndeVerifyCli());
         cmd.setOut(new PrintWriter(new StringWriter()));

@@ -26,19 +26,25 @@ import io.onde.verify.OwpVerifier;
 import io.onde.verify.VerificationReport;
 import io.onde.verify.analysis.AnalysisInterpreter;
 import io.onde.verify.analysis.AnalysisSummary;
+import io.onde.verify.evidence.EvidenceSummary;
+import io.onde.verify.evidence.EvidenceSummaryPdfRenderer;
+import io.onde.verify.evidence.EvidenceSummaryRenderer;
 import io.onde.verify.spec.OndeWitnessProof;
 import io.onde.verify.spec.ProofSubject;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyFactory;
 import java.security.PublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
+import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import picocli.CommandLine;
@@ -94,6 +100,31 @@ public final class OndeVerifyCli implements Callable<Integer> {
                             + " and continue with whatever the cryptographic checks return.")
     boolean strict;
 
+    /** D53.1 / 09.17 Phase 3 — opt-in evidence-summary rendering. */
+    enum SummaryFormat {
+        none,
+        html,
+        pdf,
+        both
+    }
+
+    @Option(
+            names = "--summary",
+            description =
+                    "Emit an evidence summary alongside the plain verification result. Modes:"
+                            + " none (default — unchanged behaviour), html (HTML to --summary-out or"
+                            + " stdout), pdf (PDF bytes to --summary-out, required), both (writes"
+                            + " <prefix>.html and <prefix>.pdf to --summary-out).",
+            defaultValue = "none")
+    SummaryFormat summary;
+
+    @Option(
+            names = "--summary-out",
+            description =
+                    "Output path for --summary. Required for pdf / both modes; optional for html"
+                            + " (defaults to stdout).")
+    Path summaryOut;
+
     /** Exit codes per the §"Acceptance criteria" of prompt 05.03. */
     public static final int EXIT_VERIFIED = 0;
 
@@ -147,6 +178,18 @@ public final class OndeVerifyCli implements Callable<Integer> {
             renderText(out, parsed, report);
         }
 
+        // D53.1 / 09.17 Phase 3 — opt-in evidence summary. The summary is a SEPARATE artefact
+        // from the plain text/JSON output above; it does not replace it. Default --summary=none
+        // preserves all pre-09.17 behaviour byte-for-byte.
+        if (summary != null && summary != SummaryFormat.none) {
+            try {
+                emitSummary(parsed, report, err);
+            } catch (IOException e) {
+                err.println("error: could not write evidence summary: " + e.getMessage());
+                return EXIT_FILE_ERROR;
+            }
+        }
+
         if (report.result() == VerificationReport.Result.VERIFIED) {
             if (strict && !report.warnings().isEmpty()) {
                 return EXIT_FAILED;
@@ -154,6 +197,59 @@ public final class OndeVerifyCli implements Callable<Integer> {
             return EXIT_VERIFIED;
         }
         return EXIT_FAILED;
+    }
+
+    /**
+     * Render and write the evidence summary in the requested format. Errors propagate to the caller
+     * so the CLI can map them to exit code {@link #EXIT_FILE_ERROR}.
+     */
+    private void emitSummary(OwpFile parsed, VerificationReport report, PrintWriter err)
+            throws IOException {
+        byte[] fileBytes = Files.readAllBytes(owpFile);
+        EvidenceSummary.RenderContext ctx =
+                new EvidenceSummary.RenderContext(
+                        owpFile.getFileName().toString(),
+                        Instant.now(Clock.systemUTC()),
+                        "onde-verify 0.1.0",
+                        fileBytes);
+        EvidenceSummary es = EvidenceSummary.of(report, parsed, ctx);
+
+        switch (summary) {
+            case html -> {
+                String html = EvidenceSummaryRenderer.render(es);
+                if (summaryOut == null) {
+                    System.out.print(html);
+                } else {
+                    Files.writeString(summaryOut, html, StandardCharsets.UTF_8);
+                }
+            }
+            case pdf -> {
+                if (summaryOut == null) {
+                    err.println("error: --summary pdf requires --summary-out <file>");
+                    throw new IOException("--summary pdf requires --summary-out");
+                }
+                Files.write(summaryOut, EvidenceSummaryPdfRenderer.render(es));
+            }
+            case both -> {
+                if (summaryOut == null) {
+                    err.println("error: --summary both requires --summary-out <prefix>");
+                    throw new IOException("--summary both requires --summary-out");
+                }
+                String prefix = summaryOut.toString();
+                if (prefix.toLowerCase(Locale.ROOT).endsWith(".html")
+                        || prefix.toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+                    prefix = prefix.substring(0, prefix.lastIndexOf('.'));
+                }
+                Path htmlOut = summaryOut.getFileSystem().getPath(prefix + ".html");
+                Path pdfOut = summaryOut.getFileSystem().getPath(prefix + ".pdf");
+                Files.writeString(
+                        htmlOut, EvidenceSummaryRenderer.render(es), StandardCharsets.UTF_8);
+                Files.write(pdfOut, EvidenceSummaryPdfRenderer.render(es));
+            }
+            case none -> {
+                /* unreachable due to caller guard */
+            }
+        }
     }
 
     private int emitParseFailure(PrintWriter out, PrintWriter err, OwpParseException e) {
