@@ -8,8 +8,8 @@ on:
 
 permissions:
   contents: read
-  # Required so dependency resolution against
-  # maven.pkg.github.com/aryamind-tech/* succeeds via GITHUB_TOKEN.
+  # Kept for completeness; the org-scoped ONDE_PACKAGES_PAT bypasses this
+  # workflow-token permission for cross-repo package reads.
   packages: read
 
 jobs:
@@ -27,18 +27,20 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-          # Bind GITHUB_ACTOR / GITHUB_TOKEN against the github-packages
-          # server-id used by the <repositories> entry in pom.xml so
-          # the onde-protocol snapshot resolves from GitHub Packages.
-          server-id: github-packages
-          server-username: GITHUB_ACTOR
-          server-password: GITHUB_TOKEN
+          # No server-id here: we ship a repo-committed settings.xml with one
+          # <server> per <repository><id> used in pom.xml so Maven can match
+          # credentials to every GitHub Packages endpoint (avoids the 401
+          # caused by server-id / repository-id mismatch).
 
       - name: Build & test
         env:
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: mvn -B -ntp spotless:check checkstyle:check clean verify
+          # Cross-repo dep resolution (onde-protocol) needs read access to
+          # other aryamind-tech/* packages, which the auto-provisioned
+          # secrets.GITHUB_TOKEN does NOT grant. Use the org-scoped PAT.
+          GITHUB_TOKEN_READ: ${{ secrets.ONDE_PACKAGES_PAT }}
+          GITHUB_TOKEN: ${{ secrets.ONDE_PACKAGES_PAT }}
+        run: mvn -B -ntp -s settings.xml spotless:check checkstyle:check clean verify
 
       # Tripwire: onde-verify must stay dependency-minimal so it can be
       # compiled to native/WASM. Fail the build if a server-side library
@@ -46,9 +48,10 @@ jobs:
       - name: Audit dependency tree
         env:
           GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN_READ: ${{ secrets.ONDE_PACKAGES_PAT }}
+          GITHUB_TOKEN: ${{ secrets.ONDE_PACKAGES_PAT }}
         run: |
-          mvn -B -ntp dependency:tree -DoutputFile=verify-deps.txt
+          mvn -B -ntp -s settings.xml dependency:tree -DoutputFile=verify-deps.txt
           cat verify-deps.txt
           if grep -E -i "rocksdb|grpc|etcd|spring|netty|chronicle|mapdb|jetcd" verify-deps.txt; then
             echo "::error::onde-verify pulled in a forbidden server-side dependency"
