@@ -200,6 +200,33 @@ public final class OndeVerifyCli implements Callable<Integer> {
     }
 
     /**
+     * Resolve the "verification time" stamped onto the rendered evidence summary. By default this
+     * is the wall clock at the moment {@code emitSummary} runs. The {@code
+     * ONDE_VERIFY_NOW_OVERRIDE} environment variable forces a specific value (interpreted as Unix
+     * seconds since epoch); the override exists for long-archive forensic-replay testing — see
+     * {@code onde/docs/test-plans/e2e/scenarios/06-long-archive-replay/}. The override affects ONLY
+     * the rendered summary's "verification time" metadata; no verdict-affecting code path consults
+     * this value (chain integrity / signature / Merkle / schema verification are all
+     * time-independent in v0.1.0; per F-15-PARTIAL framework, anchor cert-chain validation is
+     * deferred and equally time-independent here).
+     */
+    private static Instant resolveVerificationTime() {
+        String override = System.getenv("ONDE_VERIFY_NOW_OVERRIDE");
+        if (override != null && !override.isBlank()) {
+            try {
+                long epochSec = Long.parseLong(override.trim());
+                return Instant.ofEpochSecond(epochSec);
+            } catch (NumberFormatException nfe) {
+                System.err.println(
+                        "warning: ignoring malformed ONDE_VERIFY_NOW_OVERRIDE='"
+                                + override
+                                + "' (expected Unix epoch seconds); falling back to system clock");
+            }
+        }
+        return Instant.now(Clock.systemUTC());
+    }
+
+    /**
      * Render and write the evidence summary in the requested format. Errors propagate to the caller
      * so the CLI can map them to exit code {@link #EXIT_FILE_ERROR}.
      */
@@ -209,7 +236,7 @@ public final class OndeVerifyCli implements Callable<Integer> {
         EvidenceSummary.RenderContext ctx =
                 new EvidenceSummary.RenderContext(
                         owpFile.getFileName().toString(),
-                        Instant.now(Clock.systemUTC()),
+                        resolveVerificationTime(),
                         "onde-verify 0.1.0",
                         fileBytes);
         EvidenceSummary es = EvidenceSummary.of(report, parsed, ctx);
