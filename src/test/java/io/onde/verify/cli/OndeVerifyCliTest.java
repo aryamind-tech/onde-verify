@@ -16,6 +16,7 @@
 package io.onde.verify.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -23,8 +24,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.onde.verify.OwpFixture;
 import io.onde.verify.spec.OndeWitnessProof;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
@@ -205,6 +209,53 @@ class OndeVerifyCliTest {
         int exit = cmd.execute(owp.toString());
         assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
         assertTrue(sw.toString().contains("Result: VERIFIED"));
+    }
+
+    @Test
+    void summaryPdfDoesNotLeakLibraryWarningsToStderr() throws Exception {
+        // PDFBox + OpenHTMLToPDF route j.u.l. warnings directly to System.err, bypassing
+        // picocli's err writer. Capture System.err for the duration of the invocation to
+        // confirm the OndeVerifyCli static-init logger suppression keeps it clean.
+        Path owp = tempDir.resolve("summary-clean.owp");
+        writeFixture(owp);
+        Path pdfOut = tempDir.resolve("summary-clean.pdf");
+
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream stderrBuf = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(stderrBuf, true, StandardCharsets.UTF_8));
+        try {
+            CommandLine cmd = new CommandLine(new OndeVerifyCli());
+            cmd.setOut(new PrintWriter(new StringWriter()));
+            cmd.setErr(new PrintWriter(new StringWriter()));
+            int exit =
+                    cmd.execute(
+                            "--summary",
+                            "pdf",
+                            "--summary-out",
+                            pdfOut.toString(),
+                            owp.toString());
+            assertEquals(OndeVerifyCli.EXIT_VERIFIED, exit);
+            assertTrue(Files.exists(pdfOut), "expected PDF artifact at " + pdfOut);
+            assertTrue(Files.size(pdfOut) > 0, "PDF artifact is empty");
+        } finally {
+            System.setErr(originalErr);
+        }
+
+        String stderr = stderrBuf.toString(StandardCharsets.UTF_8);
+        // Sentinels from the pre-fix baseline (verified empirically with
+        // mvn package + manual --summary pdf invocation):
+        //   "Using fallback font ..."          → PDFBox font-fallback WARNING
+        //   "is an unrecognized CSS property"  → OpenHTMLToPDF css-parse WARNING
+        //   "INFO::"                           → OpenHTMLToPDF XRLog info chatter
+        assertFalse(
+                stderr.contains("Using fallback font"),
+                "PDFBox font-fallback WARNING leaked to stderr:\n" + stderr);
+        assertFalse(
+                stderr.contains("is an unrecognized CSS property"),
+                "OpenHTMLToPDF CSS WARNING leaked to stderr:\n" + stderr);
+        assertFalse(
+                stderr.contains("INFO::"),
+                "OpenHTMLToPDF INFO chatter leaked to stderr:\n" + stderr);
     }
 
     @Test

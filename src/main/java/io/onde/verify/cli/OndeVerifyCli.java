@@ -72,6 +72,22 @@ import picocli.CommandLine.Spec;
         version = "onde-verify 0.1.0")
 public final class OndeVerifyCli implements Callable<Integer> {
 
+    // PDFBox + OpenHTMLToPDF emit cosmetic WARNING/INFO chatter on every PDF render
+    // (font fallback to LiberationSans for the standard 14 base fonts, CSS word-break
+    // unrecognized-property notices) routed to System.err. PDFBox goes through
+    // java.util.logging directly; OpenHTMLToPDF goes through its own XRLog framework
+    // which sets explicit levels on per-facility child loggers (parent inheritance is
+    // not enough). A strong reference to the PDFBox Logger is required because
+    // java.util.logging.Logger objects without a held reference can be GC'd, dropping
+    // their level configuration. XRLog has its own kill-switch API.
+    private static final java.util.logging.Logger PDFBOX_LOGGER =
+            java.util.logging.Logger.getLogger("org.apache.pdfbox");
+
+    static {
+        PDFBOX_LOGGER.setLevel(java.util.logging.Level.SEVERE);
+        com.openhtmltopdf.util.XRLog.setLoggingEnabled(false);
+    }
+
     @Spec CommandLine.Model.CommandSpec spec;
 
     @Parameters(
