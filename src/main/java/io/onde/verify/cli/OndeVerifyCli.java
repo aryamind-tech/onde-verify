@@ -116,6 +116,16 @@ public final class OndeVerifyCli implements Callable<Integer> {
                             + " and continue with whatever the cryptographic checks return.")
     boolean strict;
 
+    @Option(
+            names = "--metadata-only",
+            description =
+                    "Print the .owp header + ProofSubject metadata (event count, HLC range,"
+                            + " producer, log) WITHOUT running cryptographic verification."
+                            + " Exit 0 on parse success, 3 on file error. NOTE: success here"
+                            + " means the bytes parsed, NOT that the proof verified — use"
+                            + " full verification (omit this flag) for evidence-grade checks.")
+    boolean metadataOnly;
+
     /** D53.1 / 09.17 Phase 3 — opt-in evidence-summary rendering. */
     enum SummaryFormat {
         none,
@@ -170,6 +180,10 @@ public final class OndeVerifyCli implements Callable<Integer> {
         } catch (IOException e) {
             err.println("error: could not read " + owpFile + ": " + e.getMessage());
             return EXIT_FILE_ERROR;
+        }
+
+        if (metadataOnly) {
+            return emitMetadataOnly(out, parsed);
         }
 
         PublicKey pinnedKey = null;
@@ -293,6 +307,67 @@ public final class OndeVerifyCli implements Callable<Integer> {
                 /* unreachable due to caller guard */
             }
         }
+    }
+
+    /**
+     * F-STORE-QUERY-ERGONOMICS item 10 — render parsed header + subject metadata without running
+     * cryptographic verification. Exit code 0 means the bytes parsed; it does NOT mean the
+     * proof verified. The {@code metadata only} banner makes this contract explicit so an
+     * operator never mistakes a successful parse for a successful verification.
+     */
+    private int emitMetadataOnly(PrintWriter out, OwpFile parsed) {
+        var subject = parsed.proof().getSubject();
+        var producer = parsed.proof().getProducer();
+        if (json) {
+            out.println(toJsonMetadata(parsed, subject, producer));
+        } else {
+            out.println("Onde Proof Metadata (no cryptographic verification performed)");
+            out.println("============================================================");
+            out.println("File:           " + owpFile);
+            out.println("Header version: " + parsed.headerVersion());
+            out.println("Payload size:   " + parsed.payloadLength() + " bytes");
+            out.println("Content type:   " + parsed.contentType());
+            out.println("Encoding:       " + parsed.encoding());
+            out.println("Hash alg:       " + parsed.hashAlgorithm());
+            out.println("Producer:       " + subject.getProducerId());
+            out.println("Producer key:   " + producer.getKeyFingerprint());
+            out.println("Log:            " + subject.getLog());
+            out.println("Event count:    " + subject.getEventCount());
+            out.println("HLC range:      " + formatHlc(subject.getFromHlc())
+                            + " .. " + formatHlc(subject.getToHlc()));
+            out.println();
+            out.println("NOTE: --metadata-only skips cryptographic verification. To verify");
+            out.println("the proof's integrity, re-run without --metadata-only.");
+        }
+        return EXIT_VERIFIED;
+    }
+
+    /** Compact JSON encoding for --metadata-only --json. */
+    private static String toJsonMetadata(
+            OwpFile parsed,
+            io.onde.verify.spec.ProofSubject subject,
+            io.onde.verify.spec.ProducerIdentity producer) {
+        StringBuilder sb = new StringBuilder(256);
+        sb.append("{");
+        sb.append("\"metadata_only\":true,");
+        sb.append("\"header_version\":").append(parsed.headerVersion()).append(",");
+        sb.append("\"payload_size\":").append(parsed.payloadLength()).append(",");
+        sb.append("\"content_type\":\"").append(escapeJson(parsed.contentType())).append("\",");
+        sb.append("\"encoding\":\"").append(escapeJson(parsed.encoding())).append("\",");
+        sb.append("\"hash_alg\":\"").append(escapeJson(parsed.hashAlgorithm())).append("\",");
+        sb.append("\"producer_id\":\"").append(escapeJson(subject.getProducerId())).append("\",");
+        sb.append("\"producer_key_fingerprint\":\"")
+                .append(escapeJson(producer.getKeyFingerprint())).append("\",");
+        sb.append("\"log\":\"").append(escapeJson(subject.getLog())).append("\",");
+        sb.append("\"event_count\":").append(subject.getEventCount()).append(",");
+        sb.append("\"from_hlc\":").append(subject.getFromHlc()).append(",");
+        sb.append("\"to_hlc\":").append(subject.getToHlc());
+        sb.append("}");
+        return sb.toString();
+    }
+
+    private static String escapeJson(String s) {
+        return s == null ? "" : s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private int emitParseFailure(PrintWriter out, PrintWriter err, OwpParseException e) {
