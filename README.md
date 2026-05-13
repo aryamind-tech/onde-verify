@@ -59,10 +59,12 @@ Cross-impl conformance is enforced via CI on every push:
 Both must pass for three-way agreement to hold.
 
 **Customers seeking to verify their own `.owp` files independently** should use the Java
-CLI (`onde-verify path/to/file.owp`) or the Python reference
-(`python -m onde_verify path/to/file.owp`). Customers building public-facing
-demonstration UIs MAY embed the WASM verifier directly via `verify.aryamind.ma` or by
-self-hosting `onde-verify-wasm`.
+CLI (`onde-verify path/to/file.owp`) or the WASM verifier at
+[`verify.aryamind.ma`](https://verify.aryamind.ma) (browser-based, no install). The Python
+verifier ships as a library at v0.1.0 — embed it in existing Python pipelines via
+`pip install onde-verify-python`; a `python -m onde_verify` CLI wrapper is planned for
+v0.1.x. Customers building public-facing demonstration UIs MAY embed the WASM verifier
+directly via `verify.aryamind.ma` or by self-hosting `onde-verify-wasm`.
 
 See [Onde technical spec §7.3](https://github.com/aryamind-tech/onde/blob/main/docs/onde_technical_spec_v3.0.md)
 (verifier roles) and decisions D-CC1 through D-CC4 in
@@ -120,6 +122,8 @@ Common flags:
 | `--verbose`            | Print attribution detail for the failing check.                                        |
 | `--json`               | Machine-parseable verification report on stdout.                                       |
 | `--strict`             | Exit non-zero on any T31 advisory warning, not just hard verification failures.        |
+| `--summary <mode>`     | Emit an evidence summary alongside the verification result. Modes: `none` (default), `html`, `pdf`, `both`. See [Evidence summaries](#evidence-summaries). |
+| `--summary-out <path>` | Output path for `--summary`. Required for `pdf` and `both`; optional for `html` (defaults to stdout). |
 
 **Exit codes:** `0` VERIFIED, `1` verification failed, `2` usage error, `3` file error.
 
@@ -131,6 +135,9 @@ auditors, claim investigators), `onde-verify` can additionally render an
 **evidence summary**: the same verification data laid out as a forensic-grade
 document (header with file SHA-256, chain of custody, per-axis cryptographic checks,
 event manifest, trust-model statement, verifier metadata).
+
+**For customer deliverables and audit reports, `--summary pdf` is the primary customer-
+facing channel; the default text output is engineered for developer/CI workflows.**
 
 ```bash
 # HTML to stdout (or a file via --summary-out)
@@ -164,14 +171,8 @@ useful when proving data moved cleanly from a legacy source system to a target (
 Deploy two Onde Witness instances (one per system), have each emit `.owp` files, then run the
 comparison.
 
-CLI:
-
-```bash
-java -jar target/onde-verify-0.1.0-SNAPSHOT-cli.jar compare \
-  --source source.owp --target target.owp --report report.json
-```
-
-Java:
+At v0.1.0 the comparison is available as a **Java API** for embedding into custom migration
+tooling; a `compare` CLI subcommand is planned for v0.1.x.
 
 ```java
 import io.onde.verify.comparison.ComparisonEngine;
