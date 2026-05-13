@@ -254,7 +254,10 @@ public record EvidenceSummary(
                                 + " have not been altered since they were originally signed by the"
                                 + " producer. Verification uses cryptographic chain integrity and"
                                 + " ECDSA P-256 signature validation against the producer's public"
-                                + " key. The Onde verifier is open source (Apache 2.0); this summary"
+                                + " key. This attests record integrity since signing; it does not"
+                                + " attest to the accuracy or completeness of the records' content,"
+                                + " which remains the responsibility of the producer system."
+                                + " The Onde verifier is open source (Apache 2.0); this summary"
                                 + " can be reproduced by anyone with access to the source .owp file"
                                 + " using the onde-verify CLI or the verify.aryamind.ma browser"
                                 + " verifier.",
@@ -293,7 +296,10 @@ public record EvidenceSummary(
     }
 
     private static String formatHlc(long hlc) {
-        if (hlc <= 0L) {
+        // hlc=0 is the canonical "unset" marker; hlc=1 appears in synthetic single-leaf
+        // test corpora (e.g. V01 vector-a) and renders as 1970-01-01T00:00:00.001Z without
+        // this guard, which looks like a verifier bug in Discovery demos.
+        if (hlc <= 1L) {
             return "(unset)";
         }
         try {
