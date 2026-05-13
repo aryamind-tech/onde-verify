@@ -300,15 +300,19 @@ public final class OndeVerifyCli implements Callable<Integer> {
         if (json) {
             out.println(toJson(placeholder, report));
         } else {
-            err.println("Onde Proof Verification");
-            err.println("========================");
-            err.println("File: " + owpFile);
-            err.println();
-            err.println("Verifying file format ........... FAIL");
-            err.println("  " + e.attribution() + ": " + e.getMessage());
-            err.println();
-            err.println("Result: VERIFICATION FAILED");
-            err.println("Reason: " + e.getMessage());
+            out.println("Onde Proof Verification");
+            out.println("========================");
+            out.println("File: " + owpFile);
+            out.println();
+            out.println("Verifying file format ........... FAIL");
+            if (verbose) {
+                out.println("  attribution: " + e.attribution());
+                out.println("  reason:      " + e.getMessage());
+            }
+            out.println();
+            out.println("Result: VERIFICATION FAILED");
+            out.println(
+                    "Reason: " + e.getMessage() + " (attribution: " + e.attribution() + ")");
         }
         return EXIT_FAILED;
     }

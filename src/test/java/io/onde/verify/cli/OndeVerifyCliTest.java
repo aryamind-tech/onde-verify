@@ -124,12 +124,15 @@ class OndeVerifyCliTest {
         Path file = tempDir.resolve("not-an-owp.bin");
         Files.write(file, new byte[] {0, 0, 0, 0, 1, 2, 3, 4});
         CommandLine cmd = new CommandLine(new OndeVerifyCli());
-        StringWriter err = new StringWriter();
-        cmd.setOut(new PrintWriter(new StringWriter()));
-        cmd.setErr(new PrintWriter(err));
+        StringWriter out = new StringWriter();
+        cmd.setOut(new PrintWriter(out));
+        cmd.setErr(new PrintWriter(new StringWriter()));
         int exit = cmd.execute(file.toString());
         assertEquals(OndeVerifyCli.EXIT_FAILED, exit);
-        assertTrue(err.toString().contains("VERIFICATION FAILED"));
+        assertTrue(out.toString().contains("VERIFICATION FAILED"));
+        assertTrue(
+                out.toString().contains("(attribution: file)"),
+                "expected footer attribution suffix: " + out);
     }
 
     @Test

@@ -103,7 +103,10 @@ public final class OwpFileReader {
             // than 2 GiB would already have been rejected by the protobuf payload limits upstream.
             cborEnd = (int) parser.getCurrentLocation().getByteOffset();
         } catch (IOException e) {
-            throw new OwpParseException("malformed CBOR header: " + e.getMessage(), "header", e);
+            throw new OwpParseException(
+                    "malformed CBOR header — bundle structure does not match .owp v1 framing",
+                    "header",
+                    e);
         }
         if (header == null || !header.isObject()) {
             throw new OwpParseException("CBOR header is not a map", "header");
@@ -183,7 +186,9 @@ public final class OwpFileReader {
             proof = OndeWitnessProof.parseFrom(payload);
         } catch (InvalidProtocolBufferException e) {
             throw new OwpParseException(
-                    "malformed protobuf payload: " + e.getMessage(), "protobuf", e);
+                    "malformed protobuf payload — proof bytes are not a valid OndeWitnessProof message",
+                    "protobuf",
+                    e);
         }
 
         return new OwpFile(v, len, alg, declaredHash, ct, enc, payload, proof);
